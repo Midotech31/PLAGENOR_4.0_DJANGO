@@ -22,9 +22,11 @@ unchanged so callers can still serve *something*.
 from __future__ import annotations
 
 import atexit
+from contextlib import suppress
 import logging
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -46,46 +48,56 @@ def _soffice_bin() -> Optional[str]:
 # Backend: spawn (default) — one soffice process per call, throw-away profile
 # ---------------------------------------------------------------------------
 
+def _run_soffice(cmd, timeout=120):
+    """Scope timeout cleanup to this invocation, including POSIX launcher children."""
+    posix = os.name == 'posix'
+    with subprocess.Popen(cmd, start_new_session=posix, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL) as process:
+        try:
+            return process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if posix:
+                # The new session's process group belongs exclusively to this call.
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+            raise
+
+
 def _convert_via_spawn(docx_path: Path, out_dir: Path) -> Path:
-    """Spawn ``soffice --convert-to pdf``. Returns the DOCX path on failure."""
-    expected = out_dir / (docx_path.stem + '.pdf')
+    """Publish only a newly produced PDF, never a pre-existing namesake."""
     soffice = _soffice_bin()
     if soffice is None:
-        logger.warning(
-            "soffice/libreoffice not found on PATH; PDF conversion disabled. "
-            "Install libreoffice-writer + default-jre-headless to enable."
-        )
+        logger.warning("LibreOffice not found; PDF conversion disabled.")
         return docx_path
 
-    with tempfile.TemporaryDirectory(prefix='lo_profile_') as profile_dir:
-        cmd = [
-            soffice,
-            '--headless',
-            '--norestore',
-            '--nologo',
-            f'-env:UserInstallation=file://{profile_dir}',
-            '--convert-to', 'pdf',
-            '--outdir', str(out_dir),
-            str(docx_path),
-        ]
-        try:
-            result = subprocess.run(
-                cmd, check=False, capture_output=True, timeout=120, text=True,
-            )
-        except subprocess.TimeoutExpired:
-            logger.error("LibreOffice PDF conversion timed out for %s", docx_path)
-            return docx_path
-        except Exception as exc:
-            logger.exception("LibreOffice PDF conversion crashed: %s", exc)
-            return docx_path
-
-    if result.returncode != 0 or not expected.exists():
-        logger.error(
-            "LibreOffice PDF conversion failed for %s (rc=%s):\nstdout=%s\nstderr=%s",
-            docx_path, result.returncode, result.stdout, result.stderr,
-        )
+    expected = out_dir / (docx_path.stem + '.pdf')
+    try:
+        # Same filesystem as the destination for an atomic rename, distinct from
+        # the source and other conversions even when the filename is reused.
+        with tempfile.TemporaryDirectory(prefix='.lo_', dir=out_dir) as scratch:
+            work = Path(scratch).resolve()
+            generated = work / expected.name
+            status = _run_soffice([
+                soffice, '--headless', '--norestore', '--nologo',
+                f'-env:UserInstallation={(work / "profile").as_uri()}',
+                '--convert-to', 'pdf', '--outdir', str(work), str(docx_path.resolve()),
+            ])
+            if status != 0 or not generated.is_file():
+                logger.error("LibreOffice produced no usable PDF (rc=%s)", status)
+                return docx_path
+            with generated.open('rb') as stream:
+                if stream.read(5) != b'%PDF-':
+                    logger.error("Invalid LibreOffice PDF header")
+                    return docx_path
+            generated.replace(expected)
+    except subprocess.TimeoutExpired:
+        logger.error("LibreOffice PDF conversion timed out")
         return docx_path
-
+    except Exception as exc:
+        logger.error("LibreOffice PDF conversion failed (%s)", type(exc).__name__)
+        return docx_path
     return expected
 
 

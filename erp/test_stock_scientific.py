@@ -1,7 +1,10 @@
 from datetime import timedelta
 from decimal import Decimal
+from html import unescape
 import io
+import re
 import uuid
+from urllib.parse import parse_qs, urljoin, urlsplit
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -200,6 +203,42 @@ class ScientificStockTests(OperationFixtures, TestCase):
         self.assertEqual(book.active['E2'].value, 'SUP-00123')
         self.assertEqual(book.active['O2'].value, 10.125)
         self.assertContains(self.client.get(reverse('erp:identify'), {'q': 'CAT-000123'}), self.article.code)
+
+
+    def test_stock_paging_and_drilldown_preserve_filter_and_multiple_columns(self):
+        for i in range(31):
+            self.receive(f'PG-{i:02d}', accepted=False)
+        self.receive('OTHER', accepted=False, location=self.destination)
+        url = reverse('erp:stock-list')
+        filters = {'q': 'CAT-000123', 'location': str(self.freezer.pk), 'direction': 'desc',
+                   'columns_configured': '1', 'columns': ['lot', 'physical']}
+
+        def follow(response, pattern, **expected):
+            match = re.search(pattern, response.content.decode())
+            self.assertIsNotNone(match)
+            link = unescape(match[1])
+            params = parse_qs(urlsplit(link).query)
+            self.assertEqual(params, {k: v if isinstance(v, list) else [v]
+                                      for k, v in {**filters, **expected}.items()})
+            result = self.client.get(urljoin(url, link))
+            self.assertEqual(result.status_code, 200)
+            return result
+
+        product = self.client.get(url, {**filters, 'view': 'products'})
+        drill = r'<tbody>\s*<tr><td><a href="([^"]+)"'
+        nav = r'<nav class="erp-pagination"[^>]*>[^<]*(?:<span>[^<]*</span>\s*)?<a [^>]*href="([^"]+)"'
+        scope = {'article': str(self.article.pk), 'view': 'lots'}
+        first = follow(product, drill, **scope)
+        self.assertEqual(first.context['page'].paginator.count, 31)
+        second = follow(first, nav, **scope, page='2')
+        self.assertContains(second, 'LOT-PG-00')
+        self.assertNotContains(second, 'LOT-OTHER')
+        back = follow(second, nav, **scope, page='1')
+        self.assertContains(back, 'LOT-PG-30')
+        lot_id = second.context['page'][0]['id']
+        detail = follow(second, drill, article=scope['article'], view='containers', lot=str(lot_id))
+        self.assertContains(detail, 'CONT-PG-00')
+        self.assertNotContains(detail, 'CONT-PG-30')
 
     def test_dashboard_and_legacy_balance_reconstruction_do_not_modify_history(self):
         source, unused, unused = self.receive('LEDGER', quantity='10.125', unit_price='12.50')

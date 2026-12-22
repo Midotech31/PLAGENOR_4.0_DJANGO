@@ -63,7 +63,8 @@ def index(request):
     users_page = users_paginator.get_page(request.GET.get('users_page', 1))
 
     # Members tab: pagination
-    members_qs = MemberProfile.objects.select_related('user').order_by('-user__date_joined')
+    members_qs = (MemberProfile.objects.select_related('user')
+                  .prefetch_related('techniques').order_by('-user__date_joined', 'pk'))
     members_paginator = Paginator(members_qs, 25)
     members_page = members_paginator.get_page(request.GET.get('members_page', 1))
 

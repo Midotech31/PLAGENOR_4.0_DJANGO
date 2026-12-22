@@ -4,7 +4,7 @@ from django.shortcuts import render, get_object_or_404, redirect
 from dashboard.utils import redirect_back, redirect_to_detail, safe_int, safe_float
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Avg, Count, Sum, Q
+from django.db.models import Avg, Count, Prefetch, Sum, Q
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
@@ -202,7 +202,10 @@ def request_detail(request, pk):
     """Full request preview — shows all submitted data for review."""
     from core.models import Message
 
-    req = get_object_or_404(Request.objects.select_related('service', 'assigned_to__user'), pk=pk)
+    details = Request.objects.select_related('service', 'requester', 'assigned_to__user').prefetch_related(
+        Prefetch('informed_members', queryset=MemberProfile.objects.select_related('user')),
+    )
+    req = get_object_or_404(details, pk=pk)
     history = req.history.select_related('actor').order_by('created_at')
     comments = req.comments.select_related('author').order_by('created_at')
     messages_list = Message.objects.filter(request=req).select_related('from_user', 'to_user').order_by('created_at')

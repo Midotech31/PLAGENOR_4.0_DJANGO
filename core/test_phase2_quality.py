@@ -171,12 +171,15 @@ class ProductivityHelperTests(SimpleTestCase):
             self.assertEqual(len(productivity.recalculate_all()), 2)
 
         member.user.get_full_name.return_value = "Ada Test"
-        manager.select_related.return_value.all.return_value = [member]
-        with patch("core.productivity.MemberProfile.objects", manager), \
-                patch("core.productivity.compute_member_productivity", return_value={"score": 99}) as compute:
+        member.total_count, member.done_count = 4, 2
+        member.active_count, member.timely_count = 1, 2
+        manager.select_related.return_value.alias.return_value.annotate.return_value = [member]
+        with patch("core.productivity.MemberProfile.objects", manager):
             stats = productivity.get_all_productivity_stats()
         self.assertEqual(stats[0]["name"], "Ada Test")
-        compute.assert_called_once_with(member)
+        self.assertEqual(stats[0]["score"], 70.0)
+        self.assertEqual(stats[0]["in_progress"], 1)
+        member.save.assert_called_once_with(update_fields=["productivity_score", "productivity_status"])
 
 
 class SecurityAndTemplateHelperTests(SimpleTestCase):

@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
+from django.db.models import Count, F, Q
+
 from accounts.models import MemberProfile
 from core.models import Request
 
 # SLA defaults (days)
 SLA_DAYS_IBTIKAR = 30
 SLA_DAYS_GENOCLAB = 21
+
+IN_PROGRESS = ('ANALYSIS_STARTED', 'ANALYSIS_FINISHED', 'SAMPLE_RECEIVED')
 
 # Score thresholds
 SCORE_EXCELLENT = 85
@@ -46,11 +52,7 @@ def compute_member_productivity(member_profile: MemberProfile) -> dict:
     total = assigned.count()
     completed_qs = assigned.filter(status='COMPLETED')
     completed = completed_qs.count()
-    in_progress = assigned.filter(
-        status__in=['ANALYSIS_STARTED', 'ANALYSIS_FINISHED', 'SAMPLE_RECEIVED']
-    ).count()
-
-    completion_rate = (completed / total * 100) if total > 0 else 50.0
+    in_progress = assigned.filter(status__in=IN_PROGRESS).count()
 
     # On-time rate
     on_time = 0
@@ -60,6 +62,11 @@ def compute_member_productivity(member_profile: MemberProfile) -> dict:
         if days <= sla:
             on_time += 1
 
+    return _metrics(member_profile.pk, total, completed, in_progress, on_time)
+
+
+def _metrics(member_id, total, completed, in_progress, on_time):
+    completion_rate = (completed / total * 100) if total > 0 else 50.0
     on_time_rate = (on_time / completed * 100) if completed else 50.0
 
     score = round(completion_rate * 0.6 + on_time_rate * 0.4, 1)
@@ -68,7 +75,7 @@ def compute_member_productivity(member_profile: MemberProfile) -> dict:
     status = get_productivity_status(score)
 
     return {
-        'member_id': member_profile.pk,
+        'member_id': member_id,
         'total_assigned': total,
         'completed': completed,
         'in_progress': in_progress,
@@ -100,9 +107,23 @@ def recalculate_all() -> list:
 
 def get_all_productivity_stats() -> list:
     """Get productivity stats for all members (dashboard display)."""
-    results = []
-    for mp in MemberProfile.objects.select_related('user').all():
-        metrics = compute_member_productivity(mp)
-        metrics['name'] = mp.user.get_full_name()
-        results.append(metrics)
-    return results
+    completed = Q(assigned_requests__status='COMPLETED')
+    ibtikar = Q(assigned_requests__channel='IBTIKAR')
+    # Match timedelta.days <= SLA, including the last fractional day.
+    on_time = (
+        (ibtikar & Q(elapsed__lt=timedelta(days=SLA_DAYS_IBTIKAR + 1)))
+        | (~ibtikar & Q(elapsed__lt=timedelta(days=SLA_DAYS_GENOCLAB + 1)))
+    )
+    members = MemberProfile.objects.select_related('user').alias(
+        elapsed=F('assigned_requests__updated_at') - F('assigned_requests__created_at'),
+    ).annotate(
+        total_count=Count('assigned_requests'),
+        done_count=Count('assigned_requests', filter=completed),
+        active_count=Count('assigned_requests', filter=Q(assigned_requests__status__in=IN_PROGRESS)),
+        timely_count=Count('assigned_requests', filter=completed & on_time),
+    )
+    return [
+        dict(_metrics(mp.pk, mp.total_count, mp.done_count, mp.active_count, mp.timely_count),
+             name=mp.user.get_full_name())
+        for mp in members
+    ]
