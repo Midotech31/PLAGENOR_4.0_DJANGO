@@ -64,7 +64,7 @@ jobs:
     - name: Install document and i18n system dependencies
       run: |
         sudo apt-get update
-        sudo apt-get install -y gettext libreoffice-writer default-jre-headless poppler-utils fonts-dejavu-core fonts-liberation2
+        sudo apt-get install -y gettext libreoffice-writer default-jre-headless poppler-utils fonts-dejavu-core fonts-liberation2 libjpeg-dev zlib1g-dev libwebp-dev libfreetype-dev libtiff-dev libopenjp2-7-dev liblcms2-dev libpng-dev
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
@@ -142,7 +142,13 @@ jobs:
           python-version: "3.11"
       - run: pip install pip-audit bandit
       - name: Dependency vulnerability audit
-        run: pip-audit -r requirements.txt
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libjpeg-dev zlib1g-dev libwebp-dev libfreetype-dev libtiff-dev libopenjp2-7-dev liblcms2-dev libpng-dev
+          python -m pip install -r requirements.txt
+          python scripts/verify_pillow_fix.py
+          pip-audit -r requirements.txt
       - name: Static security scan
         run: |
           bandit -r accounts core dashboard documents notifications plagenor erp \
@@ -182,7 +188,7 @@ jobs:
       - name: Install document conversion dependencies for PostgreSQL regression
         run: |
           sudo apt-get update
-          sudo apt-get install -y libreoffice-writer default-jre-headless fonts-dejavu-core fonts-liberation2
+          sudo apt-get install -y libreoffice-writer default-jre-headless fonts-dejavu-core fonts-liberation2 libjpeg-dev zlib1g-dev libwebp-dev libfreetype-dev libtiff-dev libopenjp2-7-dev liblcms2-dev libpng-dev
       - run: |
           pip install -r requirements-dev.txt
           pip check
@@ -218,26 +224,26 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Synthetic PostgreSQL backup and restore
-        env:
-          PGPASSWORD: ci-only-password
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client
+          # Dump and restore with the service's own client binaries. A newer
+          # pg_restore can issue settings unsupported by the target server.
+          pg_container="${{ job.services.postgres.id }}"
+          docker exec "$pg_container" pg_dump --version
           python -m scripts.qualify_cdc_restore seed test-results/postgres/cdc-restore-manifest.json
           dump_file="$(mktemp --suffix=.dump)"
           trap 'rm -f "$dump_file"' EXIT
-          pg_dump "$DATABASE_URL" --format=custom --no-owner --no-privileges --file="$dump_file"
-          pg_restore --list "$dump_file" >/dev/null
-          dropdb --if-exists -h 127.0.0.1 -U plagenor plagenor_restore_ci
-          createdb -h 127.0.0.1 -U plagenor plagenor_restore_ci
-          pg_restore -h 127.0.0.1 -U plagenor -d plagenor_restore_ci \
-            --no-owner --no-privileges "$dump_file"
-          psql -h 127.0.0.1 -U plagenor -d plagenor_restore_ci \
+          docker exec "$pg_container" pg_dump -U plagenor -d plagenor_ci \
+            --format=custom --no-owner --no-privileges > "$dump_file"
+          docker exec -i "$pg_container" pg_restore --list < "$dump_file" >/dev/null
+          docker exec "$pg_container" createdb -U plagenor plagenor_restore_ci
+          docker exec -i "$pg_container" pg_restore -U plagenor -d plagenor_restore_ci \
+            --exit-on-error --no-owner --no-privileges < "$dump_file"
+          docker exec "$pg_container" psql -U plagenor -d plagenor_restore_ci \
             -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM django_migrations;' >/dev/null
           DATABASE_URL=postgresql://plagenor:ci-only-password@127.0.0.1:5432/plagenor_restore_ci \
             python -m scripts.qualify_cdc_restore verify test-results/postgres/cdc-restore-manifest.json
-          dropdb -h 127.0.0.1 -U plagenor plagenor_restore_ci
+          docker exec "$pg_container" dropdb -U plagenor plagenor_restore_ci
 
       - name: Upload synthetic CDC restore evidence
         if: always()
@@ -290,7 +296,8 @@ jobs:
           test "$(docker inspect "$container_id" --format '{{.State.Running}}')" = "true"
 
   browser-accessibility:
-    runs-on: ubuntu-latest
+    # Playwright 1.55 ships Linux browser builds for Noble, not Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
       SECRET_KEY: e2e-only-secret-key
@@ -307,6 +314,8 @@ jobs:
           cache: npm
       - name: Install application and browser-test dependencies
         run: |
+          sudo apt-get update
+          sudo apt-get install -y libjpeg-dev zlib1g-dev libwebp-dev libfreetype-dev libtiff-dev libopenjp2-7-dev liblcms2-dev libpng-dev
           pip install -r requirements.txt
           npm ci
           npm audit --audit-level=high

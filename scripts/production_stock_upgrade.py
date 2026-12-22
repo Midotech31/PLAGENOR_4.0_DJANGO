@@ -42,7 +42,22 @@ def manifest(models):
 def migrate_safely(*, backup=None, storage=None):
     applied = MigrationRecorder(connection).applied_migrations()
     erp_applied = sorted(node for node in applied if node[0] == 'erp')
-    if connection.vendor != 'postgresql' or not os.getenv('RENDER_GIT_COMMIT') or not erp_applied or UPGRADE in applied:
+    hosted = connection.vendor == 'postgresql' and os.getenv('RENDER_GIT_COMMIT')
+    if (hosted and UPGRADE in applied and ('core', '0042_commercial_document_defaults') in applied
+            and ('core', '0043_settlement_evidence') not in applied):
+        # The original stock upgrade already backs up databases predating 0030.
+        # Existing installations on 0042 need their own backup before this DDL.
+        from scripts.production_inventory_bootstrap import _backup_database
+        metadata = (backup or _backup_database)()
+        if not metadata.get('backup_object', '').startswith('database_backups/') or not metadata.get('plaintext_bytes'):
+            raise RuntimeError('Settlement migration requires a verified private database backup.')
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SET LOCAL lock_timeout = '15s'")
+            call_command('migrate', interactive=False)
+        print('Verified database backup and applied settlement evidence migration.')
+        return None
+    if not hosted or not erp_applied or UPGRADE in applied:
         call_command('migrate', interactive=False)
         return None
     from scripts.production_inventory_bootstrap import _backup_database

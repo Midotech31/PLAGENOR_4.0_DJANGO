@@ -75,6 +75,44 @@ class ScientificStockUpgradeTests(TransactionTestCase):
         finally:
             MigrationExecutor(connection).migrate(target)
 
+    @skipUnlessDBFeature('has_select_for_update')
+    def test_settlement_upgrade_requires_one_backup_and_preserves_existing_history(self):
+        from django.db.migrations.recorder import MigrationRecorder
+        from scripts.production_stock_upgrade import migrate_safely
+
+        executor = MigrationExecutor(connection)
+        original = executor.loader.graph.leaf_nodes()
+        source = [('core', '0042_commercial_document_defaults')]
+        target = ('core', '0043_settlement_evidence')
+        try:
+            executor.migrate(source)
+            apps = executor.loader.project_state(source).apps
+            req = apps.get_model('core', 'Request').objects.create(
+                display_id='CI-SETTLEMENT', channel='IBTIKAR', status='COMPLETED')
+            history = apps.get_model('core', 'RequestHistory').objects.create(
+                request=req, to_status='COMPLETED', notes='original')
+            with patch.dict('os.environ', {'RENDER_GIT_COMMIT': 'c' * 40}):
+                with self.assertRaisesMessage(RuntimeError, 'verified private database backup'):
+                    migrate_safely(backup=lambda: {})
+                self.assertNotIn(target, MigrationRecorder(connection).applied_migrations())
+                calls = []
+
+                def verified():
+                    self.assertNotIn(target, MigrationRecorder(connection).applied_migrations())
+                    calls.append('backup')
+                    return {'backup_object': 'database_backups/ci-only.dump.fernet', 'plaintext_bytes': 1024}
+
+                migrate_safely(backup=verified)
+                self.assertIn(target, MigrationRecorder(connection).applied_migrations())
+                migrate_safely(backup=verified)
+                self.assertEqual(calls, ['backup'])
+                from core.models import RequestHistory
+                row = RequestHistory.objects.get(pk=history.pk)
+                self.assertEqual((row.notes, row.ibtikar_expected, row.ibtikar_applied),
+                                 ('original', None, None))
+        finally:
+            MigrationExecutor(connection).migrate(original)
+
     def test_normal_and_already_upgraded_startups_use_the_regular_migration_command(self):
         from scripts.production_stock_upgrade import migrate_safely
         with patch('scripts.production_stock_upgrade.call_command') as command:
