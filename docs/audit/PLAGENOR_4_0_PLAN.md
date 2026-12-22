@@ -1,6 +1,6 @@
 # Plan de correction et de qualification — 22 décembre 2026
 
-**État : développement local, non déployé.** La priorité est celle du [registre](PLAGENOR_4_0_AUDIT.md). Le [journal de preuve](PLAGENOR_4_0_VERIFICATION.md) distingue scénario vérifié, échec et obstacle d'accès. Un défaut corrigé en développement reste à contrôler en recette.
+**État : branche de développement, non déployée.** La priorité est celle du [registre](PLAGENOR_4_0_AUDIT.md). Le [journal de preuve](PLAGENOR_4_0_VERIFICATION.md) distingue scénario vérifié, échec et obstacle d'accès. Un défaut corrigé en développement reste à contrôler en recette.
 
 | Ordre | Travaux | Statut et condition de sortie |
 |---|---|---|
@@ -11,6 +11,9 @@
 | 4 | Q01 : autorité scientifique et chaîne de preuve. | BLOCKED pour qualification. Obtenir les versions approuvées et leur date d'effet, puis définir un dossier témoin par service avec résultat incertain, correction, répétition et retrait. |
 | 5 | Q02, O01 : tarifs, droits réels, conservation, secours et reprise. | BLOCKED sur les données et infrastructures réelles ; préparer une recette indépendante avec comptes fictifs, stockage privé et courrier capturé. |
 | 6 | O02 : volume et utilisabilité. | NOT TESTED à l'échelle réelle. Chronométrer des tâches complètes, compter erreurs et ressaisies, vérifier filtres et exports avec volumes représentatifs avant toute optimisation supplémentaire. |
+| 7 | D02–04, O04 : éviter la remise d’un mauvais document et l’inclusion de données privées lors d’un build. | PASS local ciblé ; contrôler le stockage et les conversions dans une recette isolée. |
+| 8 | O03, S04 : améliorer tableaux administratifs et navigation du stock. | PASS sur volumes synthétiques ; mesurer la latence et la facilité de recherche avec les opérateurs en recette. |
+| 9 | O05 : alerte Pillow sans version publiée corrigée au contrôle. | FAIL audit Python. Maintenir le contrôle CI, vérifier la prochaine publication, tester les pièces jointes et les formats après mise à jour. |
 
 ## Décisions nominatives par fonction
 

@@ -2,6 +2,22 @@
 
 **NOT DEPLOYED / NON DÉPLOYÉ. Décision : pas de mise en production sur la seule base de ces essais.**
 
+## Suite sur station — 22 décembre 2026
+
+**Branche de développement GitHub : `dev/plagenor-station-20261222`. Non déployée.** La passation initiale ci-dessous décrit le premier lot local `a824ded`, avant synchronisation. GitHub et Render indiquaient `80b08bdd39b8bbf75ede17659a5c26d84240f12c` sur main. La station conserve les commits détaillés sur `work/plagenor-station-20261222` ; le connecteur GitHub regroupe les commits, avec comparaison des arbres Git complets avant publication.
+
+| Source locale | Commit de contenu GitHub | Objet |
+|---|---|---|
+| `a824ded7cda6ae1902e00d79b39d8d01dcf0e6f7` | `395c1246ab67875171865467bc1d4ebe53c525b6` | Audit initial et correctifs associés, historique détaillé plus bas. |
+| `8ac30e315a524ec0fdfc225bfe8c3647276fc97e` | `579428bc834319bc21ac6dd408cf4eb535cc9a9b` | 1e4414c, fb7fcb1, 8fdaa54 : navigation et requêtes ; eee948c, 29583e2 : PDF ; 8ac30e3 : contexte Docker. |
+| `d780a9a6d1f2e0c75759ee8d8d55247deaaa3060` | `872a44d01da084ec4d248538a07e614df0b23d95` | 2b9c9ed, 359c5c7, d780a9a : isolation et reprise après erreur documentaire ; tests de configuration. Arbre applicatif `e037ad3e0fe988b8eae5b32de3658e4635d21876`. |
+
+Seuls les quatre rapports d’audit suivent ce dernier arbre. Vérifier les versions avec `git fetch origin dev/plagenor-station-20261222` puis `git diff --exit-code work/plagenor-station-20261222 FETCH_HEAD` sur la station. Les deux historiques ont des identifiants différents ; éviter de fusionner ces deux représentations entre elles. Pour poursuivre depuis GitHub, partir de la branche distante dans un espace de travail propre. Sur la station, la branche locale détaillée et le répertoire de test privé ne font pas partie des fichiers à envoyer.
+
+Aucune migration nouvelle depuis `a824ded`. La migration 0043 du premier lot reste à qualifier avant toute fusion. Retour du lot station : repartir de l’arbre de `395c124` dans un espace distinct. Avant livraison : traiter O05, contrôler la CI du SHA distant, revalider les téléchargements sur le stockage de recette, puis lever les réserves ci-dessous. Aucune action entreprise sur une base ou un compte réel.
+
+## Passation initiale (avant la reprise sur station)
+
 - Référence observée GitHub et Render : `80b08bdd39b8bbf75ede17659a5c26d84240f12c`. Local `main` inchangée. Branche de travail `audit/plagenor-20261222`. Dernier changement de code et tests : `2f209a63eedf36e277099da113edba8962f0ed45`. La tête de livraison inclut ensuite les documents et les captures ; l'identifier par `git rev-parse audit/plagenor-20261222` ou `git bundle list-heads ../PLAGENOR_4_0_local.bundle`.
 - Implémenté et contrôlé localement : voir [audit et registre unique](PLAGENOR_4_0_AUDIT.md), [inventaire](INVENTORY.md), [plan](PLAGENOR_4_0_PLAN.md), [journal](PLAGENOR_4_0_VERIFICATION.md), [photographies et correspondances](PHOTOS.md) et [captures](screens/). Aucun dépôt distant, compte réel, rôle, stock, pièce hébergée, branche publiée ou instance distante modifié. Aucune préproduction, aucun déploiement, aucune dépense.
 - L'affectation IMT et le placement nominal des quatre actions existaient déjà dans la base. Des chemins divergents et des états obsolètes ont été corrigés. Pour un compte donné, vérifier le dossier dans l'état attendu (IBTIKAR_CODE_SUBMITTED / INVOICE_GENERATED, ou remplacement ou réaffectation autorisés), puis les motifs affichés sous les critères d'éligibilité. Un texte de technique compatible, même dans les deux langues, ne suffit pas pour attester une habilitation. Pas de compte nominatif dans les essais ou les preuves.
