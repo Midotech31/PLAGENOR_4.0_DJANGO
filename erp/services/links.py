@@ -6,6 +6,23 @@ from core.models import Request
 from erp.permissions import is_manager, is_team
 
 
+TERMINAL_REQUEST_STATES = ('CLOSED', 'REJECTED', 'ARCHIVED')
+
+
+def accepts_new_operations(request):
+    return not request.archived and request.status not in TERMINAL_REQUEST_STATES
+
+
+def require_new_operation(request):
+    """Recheck the persisted request under lock, even if it changed after rendering."""
+    if not accepts_new_operations(request):
+        raise ValidationError(_('Cette demande est clôturée, rejetée ou archivée. Aucune nouvelle opération ne peut être créée.'))
+
+
+def new_operation_scope(user):
+    return request_scope(user, write=True).filter(archived=False).exclude(status__in=TERMINAL_REQUEST_STATES)
+
+
 def request_scope(user, *, write=False):
     qs = Request.objects.all()
     if not is_team(user):

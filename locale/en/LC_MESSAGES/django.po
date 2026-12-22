@@ -8176,3 +8176,214 @@ msgstr "Manage qualifications and availability"
 #: templates/dashboard/admin_ops/request_detail.html
 msgid "Confirmer l’affectation"
 msgstr "Confirm assignment"
+
+# Request review, settlement and stock movements
+
+msgid "Annuler la série"
+msgstr "Cancel run"
+
+
+msgid "Aucun lot réservé."
+msgstr "No lots reserved."
+
+
+msgid "Aucune consommation réelle confirmée."
+msgstr "No actual consumption confirmed."
+
+
+msgid "Aucune quantité supplémentaire proposée."
+msgstr "No additional quantity proposed."
+
+
+msgid "Besoin calculé"
+msgstr "Calculated requirement"
+
+
+msgid "Besoins et consommations"
+msgstr "Requirements and consumption"
+
+
+msgid "Cette consommation est confirmée dans une série. Une correction de la série est nécessaire."
+msgstr "This consumption was confirmed in a run. The run must be corrected."
+
+
+msgid "Cette demande est clôturée, rejetée ou archivée. Aucune nouvelle opération ne peut être créée."
+msgstr "This request is closed, rejected or archived. No new operations are allowed."
+
+
+msgid "Cette réservation est liée à une série. Confirmez la consommation depuis la série analytique."
+msgstr "This reservation is linked to a run. Confirm consumption from the analytical run."
+
+
+msgid "Confirmer les consommations réelles"
+msgstr "Confirm actual consumption"
+
+
+msgid "Consommation confirmée"
+msgstr "Confirmed consumption"
+
+
+msgid "Consommations de la série"
+msgstr "Run consumption"
+
+
+msgid "Créneau et préparation de la série"
+msgstr "Run scheduling and readiness"
+
+
+msgid "Débit IBTIKAR"
+msgstr "IBTIKAR debit"
+
+
+msgid "Emplacement"
+msgstr "Location"
+
+
+msgid "Examiner et réserver"
+msgstr "Review and reserve"
+
+
+msgid "Historique du contenant"
+msgstr "Container history"
+
+
+msgid "Impossible de recréer une réservation sur une demande rejetée ou archivée."
+msgstr "Cannot reinstate a reservation on a rejected or archived request."
+
+
+msgid "Impossible de réintégrer du stock dans un contenant ou un lot détruit."
+msgstr "Cannot return stock to a destroyed container or lot."
+
+
+msgid "La fiche affiche les lettres en majuscules sans espaces. La saisie initiale est conservée dans l’historique."
+msgstr "The form shows uppercase letters without spaces. The original input is kept in the revision history."
+
+
+msgid "La réception n’a pas été confirmée. Vérifiez le dossier avant de réessayer."
+msgstr "Receipt was not confirmed. Check the request before trying again."
+
+
+msgid "Le rapport n’est pas disponible pour confirmation."
+msgstr "The report is unavailable for receipt confirmation."
+
+
+msgid "Libérer"
+msgstr "Release"
+
+
+msgid "Lots réservés"
+msgstr "Reserved lots"
+
+
+msgid "Mouvement"
+msgstr "Movement"
+
+
+msgid "Mouvements du contenant"
+msgstr "Container movements"
+
+
+msgid "Opérateur / motif"
+msgstr "Operator / reason"
+
+
+msgid "Ouvrir la série analytique"
+msgstr "Open analytical run"
+
+
+msgid "Physique avant / après"
+msgstr "Physical stock before / after"
+
+
+msgid "Stocker les échantillons"
+msgstr "Store samples"
+
+msgid "Planifier une série analytique"
+msgstr "Schedule an analytical run"
+
+
+msgid "Proposition de réservation FEFO"
+msgstr "Suggested reservation by earliest expiry (FEFO)"
+
+
+#, python-format
+msgid "Réception confirmée pour %(ref)s."
+msgstr "Receipt confirmed for %(ref)s."
+
+
+msgid "Réservation"
+msgstr "Reservation"
+
+
+msgid "Réservations ouvertes"
+msgstr "Open reservations"
+
+
+msgid "Réserver les lots"
+msgstr "Reserve lots"
+
+
+msgid "Réservé avant / après"
+msgstr "Reserved before / after"
+
+
+msgid "Solde de réservation libéré après confirmation."
+msgstr "Remaining reservation released after confirmation."
+
+
+msgid "Solde non déclaré"
+msgstr "Balance not declared"
+
+
+msgid "Toutes les séries"
+msgstr "All runs"
+
+
+msgid "Transférer les manques vers l’approvisionnement"
+msgstr "Send shortages to procurement"
+
+
+msgid "Traçabilité des consommations réelles"
+msgstr "Actual consumption history"
+
+
+msgid "Utilisez le formulaire d’affectation pour choisir un analyste."
+msgstr "Use the assignment form to select an analyst."
+
+
+msgid "encore réservés"
+msgstr "still reserved"
+
+
+msgid "manquants"
+msgstr "missing"
+
+
+msgid "Écart à vérifier"
+msgstr "Difference to review"
+
+
+msgid "Échantillons associés"
+msgstr "Linked samples"
+
+
+msgid "échantillons"
+msgstr "samples"
+
+msgid "Ce rendez-vous ne peut plus être modifié."
+msgstr "This appointment can no longer be changed."
+
+msgid "Choisissez aujourd’hui ou une date ultérieure."
+msgstr "Choose today or a later date."
+
+msgid "La confirmation du destinataire est requise."
+msgstr "The recipient must confirm receipt."
+
+msgid "Cette demande est rejetée ou archivée."
+msgstr "This request has been rejected or archived."
+
+msgid "Demander le paiement"
+msgstr "Request payment"
+
+msgid "Ajustement tarifaire enregistré."
+msgstr "Price adjustment recorded."

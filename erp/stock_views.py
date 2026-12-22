@@ -17,12 +17,13 @@ from . import stock_forms as forms
 from .models import (Article, Capability, Category, Location, LocationType, Party, StockContainer,
     LocationClosure, StockDispatch, StockDispatchLine, StockEntry, StockLot, StockMovement, StockReservation)
 from .permissions import grants, has_access, is_manager, operational_scope, permitted, require_manager
-from .services.stock import (control_container, control_lot, fefo, is_usable, open_container,
+from .services.links import request_scope
+from .services.stock import (control_container, control_lot, fefo, open_container,
     receive_stock, reconcile_stock, release_stock, remove_stock, reserve_stock, reverse_stock,
     transfer_stock, usable_filter)
 from .views import add_validation
 from .stock_queries import category_ancestors, filter_stock, identifier
-from .services.stock_reporting import dashboard_data, entry_balances, grouped_rows, with_availability
+from .services.stock_reporting import dashboard_data, entry_balances, grouped_rows, with_availability, with_entry_visibility
 
 
 def stock_queryset(user):
@@ -110,15 +111,21 @@ def stock_detail(request, pk):
         ('consume', Capability.CONSUME_STOCK), ('control', Capability.CONTROL_STOCK),
         ('transfer', Capability.TRANSFER_STOCK), ('reserve', Capability.RESERVE_STOCK))}
     entries = container.entries.select_related('movement__actor', 'location').order_by('-id')
+    reservations = container.reservations.filter(remaining__gt=0).select_related('run_allocation__requirement')
     if not is_manager(request.user):
         entries = operational_scope(entries, request.user, category_field='container__lot__article__category_id')
+        visible = request_scope(request.user)
+        reservations = reservations.filter(Q(request__isnull=True) | Q(request__in=visible))
+        reservations = reservations.annotate(can_release=Q(request__isnull=True) |
+            Q(request__in=request_scope(request.user, write=True)))
+    entries = with_entry_visibility(entries, request.user)
     suggested = fefo(request.user, container.lot.article).first()
     from .services.safety import storage_compatibility
     compatibility=storage_compatibility(container.lot.article,container.location,exclude=container)
     receipt=container.stockreceipt_set.first()
     return render(request, 'erp/stock_detail.html', {'container': container, 'permissions': permissions,
-        'usable': is_usable(container), 'available': max(Decimal(0), container.quantity-container.reserved) if is_usable(container) else Decimal(0),
-        'entries': entry_balances(entries[:100]), 'reservations': container.reservations.filter(remaining__gt=0),
+        'usable': container.stock_usable, 'available': max(Decimal(0), container.quantity-container.reserved) if container.stock_usable else Decimal(0),
+        'entries': entry_balances(entries[:100]), 'reservations': reservations,
         'suggested': suggested, 'compatibility':compatibility, 'receipt':receipt, 'manager': is_manager(request.user)})
 
 
@@ -168,7 +175,9 @@ def stock_action(request, pk, action):
 @login_required
 @require_http_methods(['GET', 'POST'])
 def reservation_release(request, pk):
-    reservation = get_object_or_404(StockReservation, pk=pk, container__in=stock_queryset(request.user))
+    reservation = get_object_or_404(StockReservation.objects.filter(
+        Q(request__isnull=True) | Q(request__in=request_scope(request.user, write=True))),
+        pk=pk, container__in=stock_queryset(request.user))
     container = reservation.container
     if not permitted(request.user, Capability.RESERVE_STOCK, category=container.lot.article.category, location=container.location):
         raise PermissionDenied

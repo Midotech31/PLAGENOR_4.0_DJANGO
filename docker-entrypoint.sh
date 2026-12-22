@@ -3,15 +3,18 @@ set -eu
 
 python manage.py collectstatic --no-input
 python -m scripts.production_stock_upgrade
-python manage.py migrate_totp_secrets
-python manage.py seed_services
-python manage.py seed_content
-python manage.py ensure_superuser
+# Provisioning and inventory imports must not repeat on a normal Render release.
+if [ -z "${RENDER_GIT_COMMIT:-}" ] || [ "${PLAGENOR_PROVISION_ON_START:-0}" = "1" ]; then
+  python manage.py migrate_totp_secrets
+  python manage.py seed_services
+  python manage.py seed_content
+  python manage.py ensure_superuser
 
-if [ "${PLAGENOR_INVENTORY_BOOTSTRAP:-0}" = "1" ]; then
-  echo "PLAGENOR inventory bootstrap requested; starting fail-closed production import in background."
-  python -m scripts.production_inventory_bootstrap &
-  echo "PLAGENOR inventory bootstrap background PID: $!"
+  if [ "${PLAGENOR_INVENTORY_BOOTSTRAP:-0}" = "1" ]; then
+    echo "PLAGENOR inventory bootstrap requested; starting fail-closed production import in background."
+    python -m scripts.production_inventory_bootstrap &
+    echo "PLAGENOR inventory bootstrap background PID: $!"
+  fi
 fi
 
 exec gunicorn plagenor.wsgi:application \

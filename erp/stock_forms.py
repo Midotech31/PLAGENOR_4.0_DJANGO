@@ -11,7 +11,7 @@ from .models import (Article, Capability, Category, InventoryCampaign, Location,
                      Party, StockContainer, StockLot, StockMovement, Unit, WorkItem)
 from .models import StockDispatch
 from .permissions import grants, is_manager, operational_scope
-from .services.links import request_scope
+from .services.links import new_operation_scope
 from .work_forms import OperationForm, WorkForm
 
 
@@ -108,8 +108,10 @@ class RemoveForm(OperationForm):
         from .services.stock import OUTFLOWS
         super().__init__(*args, **kwargs)
         self.fields['unit'].initial = container.lot.article.base_unit_id
-        self.fields['request'].queryset = request_scope(user, write=True).filter(archived=False).exclude(status='REJECTED')
-        self.fields['reservation'].queryset = container.reservations.filter(remaining__gt=0).filter(Q(request__isnull=True) | Q(request__in=self.fields['request'].queryset))
+        self.fields['request'].queryset = new_operation_scope(user)
+        self.fields['reservation'].queryset = container.reservations.filter(
+            Q(request__isnull=True) | Q(request__in=self.fields['request'].queryset),
+            remaining__gt=0, run_allocation__isnull=True)
         may_control = permitted(user, Capability.CONTROL_STOCK, category=container.lot.article.category, location=container.location)
         may_consume = permitted(user, Capability.CONSUME_STOCK, category=container.lot.article.category, location=container.location)
         self.fields['kind'].choices = [(code, label) for code, label in StockMovement.Kind.choices
@@ -141,7 +143,7 @@ class ReserveForm(OperationForm):
 
     def __init__(self, *args, user, container, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['request'].queryset = request_scope(user, write=True).filter(archived=False).exclude(status='REJECTED')
+        self.fields['request'].queryset = new_operation_scope(user)
         self.fields['unit'].initial = container.lot.article.base_unit_id
 
 

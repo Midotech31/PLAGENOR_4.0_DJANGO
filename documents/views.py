@@ -2,6 +2,7 @@ import logging
 import hashlib
 import json
 import shutil
+import tempfile
 from pathlib import Path
 
 from django.conf import settings
@@ -139,7 +140,7 @@ def _cached_doc_path(req, template_type, suffix='.docx'):
     form = IbtikarSubmission.objects.filter(request=req).only('revision', 'schema_hash').first() if template_type == 'IBTIKAR_FORM' else None
     safe_id += '__' + (get_language() or 'fr')
     if template_type == 'IBTIKAR_FORM':
-        safe_id += '__canonical4_hybrid__' + (str(form.revision) + '__' + form.schema_hash[:12] if form else 'legacy')
+        safe_id += '__canonical5_grid__' + (str(form.revision) + '__' + form.schema_hash[:12] if form else 'legacy')
     blocks_sig = _block_signature(req, template_type)
     fields_sig = _service_fields_signature(req)
     templates_sig = '0'
@@ -173,28 +174,26 @@ def _cached_serve_doc(req, template_type, generator_fn, download_basename):
             raise Http404("Document non disponible.")
         if not src.exists():
             raise Http404("Document non disponible.")
-        # Track every intermediate we create so the only surviving artifact
-        # is the file in documents_cache/. Without this, each cache-miss
-        # left an orphan DOCX (and PDF) in media/documents/ forever.
-        intermediates = [src]
-        if pdf_enabled:
-            rendered = convert_docx_to_pdf(src, output_dir=src.parent)
-            intermediates.append(rendered)
-            # convert_docx_to_pdf returns the DOCX path on failure; cache it
-            # with the right extension so we don't loop on conversion.
-            if rendered.suffix.lower() != suffix:
-                cache_path = cache_path.with_suffix(rendered.suffix)
-                download_name = f"{download_basename}{rendered.suffix}"
-            shutil.copy2(str(rendered), str(cache_path))
-        else:
-            shutil.copy2(str(src), str(cache_path))
-        # Remove intermediates now that the cache holds the served copy.
-        for tmp in intermediates:
-            try:
-                if Path(tmp).resolve() != cache_path.resolve():
-                    Path(tmp).unlink(missing_ok=True)
-            except OSError:
-                pass
+        rendered = src
+        try:
+            if pdf_enabled:
+                rendered = convert_docx_to_pdf(src, output_dir=src.parent)
+                if rendered.suffix.lower() != suffix:
+                    cache_path = cache_path.with_suffix(rendered.suffix)
+                    download_name = f"{download_basename}{rendered.suffix}"
+            # A reader must see either a complete version or a cache miss.
+            # Stage on the destination filesystem, even for restored originals.
+            with tempfile.TemporaryDirectory(dir=cache_path.parent) as work:
+                staged = Path(work) / 'document'
+                shutil.copy2(rendered, staged)
+                staged.replace(cache_path)
+        finally:
+            for tmp in {src, rendered}:
+                try:
+                    if tmp.resolve() != cache_path.resolve():
+                        tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
     return _serve_file(str(cache_path), download_name)
 
 

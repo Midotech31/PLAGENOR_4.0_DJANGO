@@ -165,7 +165,7 @@ def _period_label(filters: dict) -> str:
     return "toutes périodes confondues"
 
 
-def generate_bilan_excel(bilan: dict, filters: dict, actor) -> str:
+def generate_bilan_excel(bilan: dict, filters: dict, actor, *, output_dir=None) -> str:
     """Render ``bilan`` to an .xlsx workbook and return its path."""
     wb = Workbook()
 
@@ -251,7 +251,7 @@ def generate_bilan_excel(bilan: dict, filters: dict, actor) -> str:
         _write_section(sheet, section, start_row=1)
 
     # ---- Persist --------------------------------------------------------
-    out_dir = Path(settings.MEDIA_ROOT) / 'documents'
+    out_dir = Path(output_dir) if output_dir else Path(settings.MEDIA_ROOT) / 'documents'
     out_dir.mkdir(parents=True, exist_ok=True)
     fname = f"PLAGENOR_Bilan_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
     path = out_dir / fname

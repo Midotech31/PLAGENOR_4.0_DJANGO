@@ -12,6 +12,9 @@
     {{ field }}
     {% endif %}
     {% if field.help_text %}<p class="ibk-help">{{ field.help_text }}</p>{% endif %}
+    {% if field.field.ibtikar_spec.type == 'sequence' %}
+    <p class="ibk-help">{% trans "La fiche affiche les lettres en majuscules sans espaces. La saisie initiale est conservée dans l’historique." %}</p>
+    {% endif %}
     {{ field.errors }}
 </div>
 {% endif %}

@@ -30,6 +30,40 @@ class HybridIbtikarTests(TestCase):
     tearDown = contracts.PersistenceContractTests.tearDown
     submit = contracts.PersistenceContractTests.submit
 
+    def test_original_letters_retained_only_in_the_matching_revision(self):
+        code = 'EGTP-PS'
+        _, applicant, params, rows = contracts.fixture(code, 2)
+        rows[0]['DELETE'] = 'on'
+        original = '  aCgT  Nn '
+        rows[1]['sequence'] = original
+        response = self.client.post(reverse('ibtikar:new', args=[code]),
+                                    contracts.posted(applicant, params, rows))
+        self.assertEqual(response.status_code, 302)
+        obj = IbtikarSubmission.objects.get()
+        self.assertEqual(obj.samples[0]['sequence'], 'ACGTNN')
+        self.assertEqual(len(obj.samples), 1)
+        self.assertNotIn('original_inputs', obj.request.sample_table[0])
+        snapshot = obj.revisions.get()
+        self.assertEqual(snapshot.data.get('original_inputs'),
+                         [{'row': 1, 'field': 'sequence', 'value': original}])
+        rows[1]['sequence'] = 'ACGT'
+        update = contracts.posted(applicant, params, rows[1:], revision=obj.revision)
+        self.assertEqual(self.client.post(reverse('ibtikar:edit', args=[obj.request_id]), update).status_code, 302)
+        snapshot.refresh_from_db()
+        self.assertEqual(snapshot.data['original_inputs'][0]['value'], original)
+        self.assertNotIn('original_inputs', obj.revisions.exclude(pk=snapshot.pk).get().data)
+
+    def test_oversized_raw_value_cannot_shrink_past_the_input_limit(self):
+        code = 'EGTP-PS'
+        _, applicant, params, rows = contracts.fixture(code, 1)
+        rows[0]['sequence'] = 'A' + ' ' * 20000 + 'C'
+        response = self.client.post(reverse('ibtikar:new', args=[code]),
+                                    contracts.posted(applicant, params, rows))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('sequence', response.context['sample_formset'].forms[0].errors)
+        self.assertFalse(IbtikarSubmission.objects.exists())
+        self.assertFalse(Request.objects.exists())
+
     def test_guest_channel_picker_does_not_create_a_request(self):
         self.client.logout()
         response = self.client.get(reverse('guest_submit'))

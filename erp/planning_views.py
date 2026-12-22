@@ -18,7 +18,7 @@ from django.views.decorators.http import require_GET, require_http_methods
 from . import planning_forms as forms
 from .models import ActivitySchedule, AnalysisRun, AvailabilityBlock, PlanningResource, WorkItem
 from .permissions import TEAM_ROLES, has_access, is_manager
-from .services.links import request_scope
+from .services.links import new_operation_scope, request_scope
 from .services.planning import (cancel_unavailability, confirm_resources, create_activity_series, readiness,
     save_resource, save_schedule, save_unavailability, schedule_scope, set_dependencies)
 from .services.work import require_work, work_allowed, work_scope
@@ -120,7 +120,7 @@ def activity_create(request):
     _access(request.user, manager=True)
     initial = {}
     if request.GET.get('request'):
-        req = get_object_or_404(request_scope(request.user,write=True),pk=request.GET['request'])
+        req = get_object_or_404(new_operation_scope(request.user), pk=request.GET['request'])
         initial['request']=req
     form = forms.ActivityCreateForm(request.POST or None,user=request.user,initial=initial)
     if request.method=='POST' and form.is_valid():

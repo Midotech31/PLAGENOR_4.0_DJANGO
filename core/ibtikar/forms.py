@@ -19,7 +19,12 @@ class RetainedField(forms.Field):
 
 class SequenceField(forms.CharField):
     def to_python(self, value):
-        return re.sub(r'\s+', '', super().to_python(value)).upper()
+        # Validate the original alphabet before case folding. Unicode upper()
+        # can silently expand a single unrelated character into two letters.
+        if value and len(value) > 20000:
+            raise ValidationError(_('Valeur trop longue.'))
+        text = re.sub(r'\s+', '', super().to_python(value))
+        return text.upper() if text.isascii() else text
 
     def validate(self, value):
         super().validate(value)
@@ -65,8 +70,12 @@ class SchemaForm(forms.Form):
                     constraints['min_value'] = 0
                 if spec.get('maximum') is not None:
                     constraints['max_value'] = spec['maximum']
-                f = (forms.IntegerField(**constraints) if kind == 'integer' else
-                     forms.DecimalField(max_digits=16, decimal_places=6, **constraints))
+                if kind == 'integer':
+                    f = forms.IntegerField(**constraints)
+                elif name in ('declared_balance', 'validated_price'):
+                    f = forms.DecimalField(max_digits=12, decimal_places=2, **constraints)
+                else:
+                    f = forms.DecimalField(max_digits=16, decimal_places=6, **constraints)
                 if kind == 'decimal':
                     attr['step'] = 'any'
             elif kind == 'date':
@@ -169,3 +178,17 @@ def make_sample_formset(schema, data=None, initial=None, parameters=None, requir
 def cleaned_samples(formset):
     return [{k: v for k, v in form.cleaned_data.items() if k != 'DELETE'}
             for form in formset if form.cleaned_data and not form.cleaned_data.get('DELETE')]
+
+
+def original_inputs(formset):
+    """Only changed, validated observations, indexed like the persisted rows."""
+    result = []
+    rows = (f for f in formset if f.cleaned_data and not f.cleaned_data.get('DELETE'))
+    for row, form in enumerate(rows, start=1):
+        for name, field in form.fields.items():
+            if not isinstance(field, SequenceField) or name not in form.active:
+                continue
+            value = form[name].data
+            if value and value != form.cleaned_data[name]:
+                result.append({'row': row, 'field': name, 'value': value})
+    return result

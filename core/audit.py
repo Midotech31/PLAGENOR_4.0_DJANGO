@@ -18,11 +18,11 @@ def log_action(
     channel: str = '',
 ) -> None:
     """Log an action to the audit trail."""
-    actor_name = actor.get_full_name() if actor and hasattr(actor, 'get_full_name') else 'system'
+    actor_id = getattr(actor, 'pk', None) or 'system'
     actor_role = getattr(actor, 'role', 'SYSTEM') if actor else 'SYSTEM'
     logger.info(
         "[%s] %s:%s by %s (%s) — %s",
-        action, entity_type, entity_id, actor_name, actor_role, details or '',
+        action, entity_type, entity_id, actor_id, actor_role, details or '',
     )
 
 
@@ -38,7 +38,9 @@ def log_workflow_transition(request_obj, from_state: str, to_state: str,
             'from_state': from_state,
             'to_state': to_state,
             'channel': request_obj.channel,
-            **(details or {}),
+            # Free text may include unpublished results or contact data.
+            # RequestHistory is the access-controlled source for these notes.
+            'forced': bool((details or {}).get('forced')),
         },
         channel=request_obj.channel,
     )

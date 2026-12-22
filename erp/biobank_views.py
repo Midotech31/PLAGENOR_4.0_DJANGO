@@ -24,7 +24,7 @@ from .services.biobank import (aliquot_sample, biobank_scope, build_positions, r
     require_sample, reserve_position, sample_action, source_samples, transfer_sample)
 from .services.cold_storage import (apply_transfer_plan, create_incident, record_temperature,
     resolve_incident, transfer_plan)
-from .services.links import request_scope
+from .services.links import new_operation_scope
 from .services.work import work_scope
 from .stock_forms import location_choices
 from .views import add_validation
@@ -62,7 +62,7 @@ def sample_list(request):
 @require_GET
 def source_list(request, request_id):
     require_biobank(request.user, write=True)
-    req = get_object_or_404(request_scope(request.user, write=True), pk=request_id)
+    req = get_object_or_404(new_operation_scope(request.user), pk=request_id)
     try:
         rows = source_samples(request.user, req)
         error = ''
@@ -98,7 +98,7 @@ def sample_receive(request, request_id=None, source_key=None):
     req, source = None, None
     initial = {}
     if request_id:
-        req = get_object_or_404(request_scope(request.user, write=True), pk=request_id)
+        req = get_object_or_404(new_operation_scope(request.user), pk=request_id)
         source = next((value for value in source_samples(request.user, req) if value['key'] == source_key), None)
         if source is None:
             raise Http404

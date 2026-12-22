@@ -245,7 +245,10 @@ def add_ibtikar_request_title(
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     title_cell, divider_cell, badge_cell, service_cell = table.rows[0].cells
     widths = (Cm(9.75), Cm(0.18), Cm(1.55), Cm(5.70))
-    for cell, width in zip(table.rows[0].cells, widths):
+    # Word reads preferred cell widths; LibreOffice uses the column grid.
+    # Leave room for the title instead of stretching the thin separator.
+    for column, cell, width in zip(table.columns, table.rows[0].cells, widths):
+        column.width = width
         cell.width = width
         cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
 

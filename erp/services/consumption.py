@@ -4,7 +4,6 @@ import uuid
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Q, Sum
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -16,8 +15,8 @@ from erp.permissions import is_manager, require_manager
 from .biobank import _fingerprint, biobank_scope, sample_action, source_samples
 from .catalog import convert_quantity
 from .common import Conflict, assign, audit, check_version, lock_tree, snapshot
-from .links import lock_request, request_scope, require_request
-from .stock import _key, fefo, release_stock, remove_stock, reserve_stock, stock_quantity
+from .links import lock_request, request_scope, require_new_operation, require_request
+from .stock import _key, fefo, release_stock, remove_stock, reserve_stock, stock_quantity, usable_filter
 
 
 def _assign_fields(instance, values, allowed):
@@ -66,7 +65,8 @@ def run_scope(user):
     return AnalysisRun.objects.filter(request__in=request_scope(user)).select_related('request', 'profile')
 
 
-def _run(user, pk):
+def lock_run(user, pk):
+    """Lock request before run, as in the automatic request closure path."""
     identity = AnalysisRun.objects.get(pk=pk)
     request = lock_request(user, identity.request, allow_closed=True)
     run = AnalysisRun.objects.select_for_update().get(pk=pk)
@@ -88,6 +88,7 @@ def _operation(user, run, key, kind, payload):
 
 def _active(user, run, expected):
     require_request(user, run.request)
+    require_new_operation(run.request)
     check_version(run, expected)
     if run.status not in (AnalysisRun.Status.PLANNED, AnalysisRun.Status.RESERVED):
         raise ValidationError(_('Cette série analytique est clôturée.'))
@@ -124,6 +125,7 @@ def calculate_requirements(profile, sample_count):
 def create_run(user, *, request, profile, code, name, sample_count, planned_on,
                source_keys=(), samples=(), incremental_demand=False, committed=False):
     request = lock_request(user, request)
+    require_new_operation(request)
     profile = ConsumptionProfile.objects.select_for_update().get(pk=profile.pk)
     if profile.service_id != request.service_id:
         raise ValidationError(_('La nomenclature doit correspondre au service de la demande.'))
@@ -168,16 +170,23 @@ def create_run(user, *, request, profile, code, name, sample_count, planned_on,
 def reservation_proposal(user, run):
     require_request(user, run.request)
     proposal, shortages = [], []
+    # Recalled, blocked and expired allocations still exist in the ledger but
+    # cannot cover demand. Match the free stock filter used by FEFO.
+    usable_containers = StockContainer.objects.filter(usable_filter())
     for requirement in run.requirements.select_related('article__base_unit').all():
-        already = StockReservation.objects.filter(run_allocation__requirement=requirement).aggregate(total=Sum('remaining'))['total'] or Decimal(0)
+        already = sum(StockReservation.objects.filter(
+            run_allocation__requirement=requirement, container__in=usable_containers,
+        ).values_list('remaining', flat=True), Decimal(0))
         needed = max(Decimal(0), requirement.quantity - already)
+        if not needed:
+            continue
         for container in fefo(user, requirement.article):
             amount = min(needed, container.quantity-container.reserved)
             if amount > 0:
                 proposal.append({'requirement': str(requirement.pk), 'container': str(container.pk),
                     'article': requirement.article.code, 'label': container.code, 'quantity': str(amount),
                     'unit': requirement.unit.code, 'location': str(container.location),
-                    'expires_on': str(container.use_by) if container.use_by else None})
+                    'expires_on': str(container.stock_expiry) if container.stock_expiry else None})
                 needed -= amount
             if needed == 0:
                 break
@@ -188,7 +197,7 @@ def reservation_proposal(user, run):
 
 @transaction.atomic
 def reserve_run(user, pk, *, expected, key, allocations, reason):
-    run = _run(user, pk)
+    run = lock_run(user, pk)
     payload = {'allocations': allocations, 'reason': reason}
     operation, created = _operation(user, run, key, 'RESERVE', payload)
     if not created:
@@ -221,7 +230,7 @@ def reserve_run(user, pk, *, expected, key, allocations, reason):
 
 @transaction.atomic
 def confirm_run(user, pk, *, expected, key, actuals, biological_quantities=None, reason, confirmed):
-    run = _run(user, pk)
+    run = lock_run(user, pk)
     biological_quantities = biological_quantities or {}
     payload = {'actuals': actuals, 'biological_quantities': biological_quantities, 'reason': reason, 'confirmed': confirmed}
     operation, created = _operation(user, run, key, 'CONFIRM', payload)
@@ -253,13 +262,14 @@ def confirm_run(user, pk, *, expected, key, actuals, biological_quantities=None,
         if amount:
             movement = remove_stock(user, reservation.container_id, key=uuid.uuid5(_key(key), 'consume:' + identity),
                 amount=amount, unit=allocation.requirement.unit, request=run.request, reservation=reservation,
-                reason=(run.code + ' — ' + reason)[:500])
+                reason=(run.code + ' — ' + reason)[:500], _run_operation=operation)
             RunConsumption.objects.create(run=run, requirement=allocation.requirement, container=reservation.container,
                 quantity=amount, movement=movement, operation=operation)
         reservation.refresh_from_db()
         if reservation.remaining:
             release_stock(user, reservation.pk, key=uuid.uuid5(_key(key), 'release:' + identity),
-                reason=(run.code + ' — ' + str(_('Solde de réservation libéré après confirmation.')))[:500])
+                reason=(run.code + ' — ' + str(_('Solde de réservation libéré après confirmation.')))[:500],
+                _run_operation=operation)
     for value in inputs:
         if value.sample_id:
             amount = stock_quantity(biological_quantities.get(str(value.pk), 0), zero=True)
@@ -276,7 +286,7 @@ def confirm_run(user, pk, *, expected, key, actuals, biological_quantities=None,
 
 @transaction.atomic
 def cancel_run(user, pk, *, expected, key, reason, allow_closed=False):
-    run = _run(user, pk)
+    run = lock_run(user, pk)
     operation, created = _operation(user, run, key, 'CANCEL', {'reason': reason})
     if not created:
         return operation
@@ -288,7 +298,8 @@ def cancel_run(user, pk, *, expected, key, reason, allow_closed=False):
     allocations = list(RunAllocation.objects.filter(requirement__run=run).select_related('reservation'))
     for allocation in allocations:
         if allocation.reservation.remaining:
-            release_stock(user, allocation.reservation_id, key=uuid.uuid5(_key(key), str(allocation.pk)), reason=reason)
+            release_stock(user, allocation.reservation_id, key=uuid.uuid5(_key(key), str(allocation.pk)),
+                reason=reason, _run_operation=operation)
     run.status, run.version = AnalysisRun.Status.CANCELLED, run.version + 1
     run.save()
     audit(user, run, 'cancelled', reason=reason)

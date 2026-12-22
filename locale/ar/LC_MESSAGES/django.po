@@ -8100,3 +8100,214 @@ msgstr "إدارة الكفاءات والتوفر"
 #: templates/dashboard/admin_ops/request_detail.html
 msgid "Confirmer l’affectation"
 msgstr "تأكيد الإسناد"
+
+# Request review, settlement and stock movements
+
+msgid "Annuler la série"
+msgstr "إلغاء السلسلة"
+
+
+msgid "Aucun lot réservé."
+msgstr "لا توجد دفعات محجوزة."
+
+
+msgid "Aucune consommation réelle confirmée."
+msgstr "لم يُؤكَّد أي استهلاك فعلي."
+
+
+msgid "Aucune quantité supplémentaire proposée."
+msgstr "لا توجد كمية إضافية مقترحة."
+
+
+msgid "Besoin calculé"
+msgstr "الاحتياج المحسوب"
+
+
+msgid "Besoins et consommations"
+msgstr "الاحتياجات والاستهلاك"
+
+
+msgid "Cette consommation est confirmée dans une série. Une correction de la série est nécessaire."
+msgstr "تأكّد هذا الاستهلاك ضمن سلسلة. يجب تصحيح السلسلة."
+
+
+msgid "Cette demande est clôturée, rejetée ou archivée. Aucune nouvelle opération ne peut être créée."
+msgstr "هذا الطلب مغلق أو مرفوض أو مؤرشف. لا يمكن إنشاء عملية جديدة."
+
+
+msgid "Cette réservation est liée à une série. Confirmez la consommation depuis la série analytique."
+msgstr "يرتبط هذا الحجز بسلسلة تحاليل. أكّد الاستهلاك من صفحة السلسلة."
+
+
+msgid "Confirmer les consommations réelles"
+msgstr "تأكيد الاستهلاك الفعلي"
+
+
+msgid "Consommation confirmée"
+msgstr "الاستهلاك المؤكّد"
+
+
+msgid "Consommations de la série"
+msgstr "استهلاك السلسلة"
+
+
+msgid "Créneau et préparation de la série"
+msgstr "موعد السلسلة وجاهزيتها"
+
+
+msgid "Débit IBTIKAR"
+msgstr "المبلغ المخصوم من ابتكار"
+
+
+msgid "Emplacement"
+msgstr "الموقع"
+
+
+msgid "Examiner et réserver"
+msgstr "المراجعة والحجز"
+
+
+msgid "Historique du contenant"
+msgstr "سجل الحاوية"
+
+
+msgid "Impossible de recréer une réservation sur une demande rejetée ou archivée."
+msgstr "لا يمكن إعادة الحجز لطلب مرفوض أو مؤرشف."
+
+
+msgid "Impossible de réintégrer du stock dans un contenant ou un lot détruit."
+msgstr "لا يمكن إرجاع المخزون إلى حاوية أو دفعة متلفة."
+
+
+msgid "La fiche affiche les lettres en majuscules sans espaces. La saisie initiale est conservée dans l’historique."
+msgstr "تعرض الاستمارة الأحرف الكبيرة دون مسافات. يُحفظ النص الأصلي في سجل المراجعات."
+
+
+msgid "La réception n’a pas été confirmée. Vérifiez le dossier avant de réessayer."
+msgstr "لم يُؤكَّد الاستلام. تحقّق من الملف قبل إعادة المحاولة."
+
+
+msgid "Le rapport n’est pas disponible pour confirmation."
+msgstr "التقرير غير متاح لتأكيد الاستلام."
+
+
+msgid "Libérer"
+msgstr "تحرير الحجز"
+
+
+msgid "Lots réservés"
+msgstr "الدفعات المحجوزة"
+
+
+msgid "Mouvement"
+msgstr "حركة"
+
+
+msgid "Mouvements du contenant"
+msgstr "حركات الحاوية"
+
+
+msgid "Opérateur / motif"
+msgstr "المشغّل / السبب"
+
+
+msgid "Ouvrir la série analytique"
+msgstr "فتح سلسلة التحاليل"
+
+
+msgid "Physique avant / après"
+msgstr "المخزون الفعلي قبل / بعد"
+
+
+msgid "Stocker les échantillons"
+msgstr "تخزين العينات"
+
+msgid "Planifier une série analytique"
+msgstr "جدولة سلسلة تحاليل"
+
+
+msgid "Proposition de réservation FEFO"
+msgstr "حجز مقترح حسب أقرب تاريخ انتهاء (FEFO)"
+
+
+#, python-format
+msgid "Réception confirmée pour %(ref)s."
+msgstr "تم تأكيد استلام %(ref)s."
+
+
+msgid "Réservation"
+msgstr "الحجز"
+
+
+msgid "Réservations ouvertes"
+msgstr "الحجوزات المفتوحة"
+
+
+msgid "Réserver les lots"
+msgstr "حجز الدفعات"
+
+
+msgid "Réservé avant / après"
+msgstr "المحجوز قبل / بعد"
+
+
+msgid "Solde de réservation libéré après confirmation."
+msgstr "تم تحرير الكمية المتبقية من الحجز بعد التأكيد."
+
+
+msgid "Solde non déclaré"
+msgstr "الرصيد غير مصرّح به"
+
+
+msgid "Toutes les séries"
+msgstr "كل السلاسل"
+
+
+msgid "Transférer les manques vers l’approvisionnement"
+msgstr "إحالة النواقص إلى المشتريات"
+
+
+msgid "Traçabilité des consommations réelles"
+msgstr "سجل الاستهلاك الفعلي"
+
+
+msgid "Utilisez le formulaire d’affectation pour choisir un analyste."
+msgstr "استخدم استمارة الإسناد لاختيار محلّل."
+
+
+msgid "encore réservés"
+msgstr "لا تزال محجوزة"
+
+
+msgid "manquants"
+msgstr "ناقصة"
+
+
+msgid "Écart à vérifier"
+msgstr "فرق يستدعي المراجعة"
+
+
+msgid "Échantillons associés"
+msgstr "العيّنات المرتبطة"
+
+
+msgid "échantillons"
+msgstr "عيّنات"
+
+msgid "Ce rendez-vous ne peut plus être modifié."
+msgstr "لم يعد بالإمكان تعديل هذا الموعد."
+
+msgid "Choisissez aujourd’hui ou une date ultérieure."
+msgstr "اختر تاريخ اليوم أو تاريخًا لاحقًا."
+
+msgid "La confirmation du destinataire est requise."
+msgstr "يجب على المستلم تأكيد الاستلام."
+
+msgid "Cette demande est rejetée ou archivée."
+msgstr "هذا الطلب مرفوض أو مؤرشف."
+
+msgid "Demander le paiement"
+msgstr "طلب الدفع"
+
+msgid "Ajustement tarifaire enregistré."
+msgstr "تم تسجيل تعديل السعر."

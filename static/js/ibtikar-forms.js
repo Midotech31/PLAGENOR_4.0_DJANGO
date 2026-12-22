@@ -98,7 +98,7 @@
       if (group.dataset.ibkGroup === 'sample') samples = sampleGroups().map(applicable);
       const sequence = values.sequence;
       const computed = group.querySelector('[data-primer-computed]');
-      if (computed && typeof sequence === 'string' && sequence) {
+      if (computed && typeof sequence === 'string' && sequence && /^[a-zA-Z\s]+$/.test(sequence)) {
         const normalized = sequence.replace(/\s/g, '').toUpperCase();
         const gc = /^[ACGT]+$/.test(normalized) ? (100 * [...normalized].filter(x => 'GC'.includes(x)).length / normalized.length).toFixed(2) + '%' : t('Indéterminé');
         computed.textContent = `${t('Taille')} : ${normalized.length} nt · GC : ${gc}`;

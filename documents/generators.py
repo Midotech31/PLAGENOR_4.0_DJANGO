@@ -29,6 +29,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
@@ -598,7 +599,7 @@ def _save_document(doc: DocumentType, prefix: str, request_obj,
     out_dir = Path(settings.MEDIA_ROOT) / 'documents'
     out_dir.mkdir(parents=True, exist_ok=True)
     safe_id = (request_obj.display_id or str(request_obj.pk)).replace('/', '_')
-    filename = f"{prefix}_{safe_id}_{datetime.now().strftime('%Y%m%d')}.docx"
+    filename = f"{prefix}_{safe_id}_{uuid4().hex}.docx"
     filepath = out_dir / filename
     doc.save(str(filepath))
     return str(filepath)
@@ -1251,7 +1252,7 @@ def _render_footer(doc: DocumentType) -> None:
     add_document_footer(doc, theme=PLAGENOR_THEME)
 
 
-def generate_stats_report(bundle: dict, filters: dict, actor) -> str:
+def generate_stats_report(bundle: dict, filters: dict, actor, *, output_dir=None) -> str:
     doc = Document()
     apply_document_style(doc, PLAGENOR_THEME, dense=True)
     add_identity_header(doc, PLAGENOR_THEME, compact=True)
@@ -1328,7 +1329,7 @@ def generate_stats_report(bundle: dict, filters: dict, actor) -> str:
             cells[0].text, cells[1].text = item['month'], str(item['count'])
         style_data_table(table, theme=PLAGENOR_THEME, dense=True, numeric_cols=(1,))
     add_document_footer(doc, theme=PLAGENOR_THEME)
-    out_dir = Path(settings.MEDIA_ROOT) / 'documents'
+    out_dir = Path(output_dir) if output_dir else Path(settings.MEDIA_ROOT) / 'documents'
     out_dir.mkdir(parents=True, exist_ok=True)
     filename = f"PLAGENOR_Statistiques_{datetime.now().strftime('%Y%m%d_%H%M%S')}.docx"
     filepath = out_dir / filename

@@ -10,3 +10,32 @@
 .service-access-options a:focus-visible,.service-access-action a:focus-visible{outline:3px solid #4f46e5;outline-offset:4px}
 .service-access-action{text-align:center;margin:32px 0}
 @media(max-width:640px){.service-access-options{grid-template-columns:1fr;gap:16px}.service-access-card{padding:24px 20px}}
+
+.service-page { max-width: 1032px; margin: 24px auto 48px; padding: 0 clamp(16px, 4vw, 32px); overflow-wrap: anywhere; }
+.service-summary { display: grid; gap: 24px; align-items: center; }
+.service-summary--photo { grid-template-columns: minmax(0, 1fr) minmax(230px, 32%); }
+.service-summary-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.service-summary-meta .service-code { color: #4338ca; font-weight: 600; font-size: .85rem; }
+.service-summary-meta .badge-status { background: #e0e7ff; color: #3730a3; }
+.service-summary-meta .service-summary-commercial { background: #ccfbf1; color: #115e59; }
+.service-summary h1 { margin: 12px 0; font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.25; }
+.service-summary p { line-height: 1.6; color: var(--text-secondary); margin: 0; }
+.service-summary figure { margin: 0; }
+.service-summary picture { display: block; }
+.service-summary figcaption { padding: 8px 12px; }
+.service-page .service-access-card { padding: 18px; }
+.service-page .service-access-icon { display: none; }
+.service-page .service-access-card p { margin-bottom: 14px; }
+.service-page .service-access-actions { flex-flow: row wrap; }
+.service-page .service-access-actions .btn { flex: 1 1 140px; }
+.service-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,260px),1fr)); gap: 16px; margin-bottom: 24px; }
+.service-page a:focus-visible { outline: 3px solid #4338ca; outline-offset: 4px; }
+.service-page .equipment-overview h2, .service-page .card-body h2 { font-size: 1.05rem; margin-bottom: 10px; }
+@media (max-width: 640px) {
+    .service-page { margin-top: 16px; }
+    .service-summary { grid-template-columns: 1fr; gap: 14px; }
+    .service-summary figure { display: grid; grid-template-columns: minmax(110px,42%) 1fr; align-items: center; }
+    .service-summary figcaption { padding: 8px; }
+    .service-summary .equipment-photo-failed picture { display: none; }
+    .service-page .service-access-options { margin: 16px 0; }
+}

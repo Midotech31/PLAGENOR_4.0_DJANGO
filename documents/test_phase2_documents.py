@@ -168,7 +168,7 @@ class LibreOfficeBackendTests(SimpleTestCase):
         with patch('documents.pdf_converter.shutil.which', side_effect=[None, '/bin/libreoffice']):
             self.assertEqual(_soffice_bin(), '/bin/libreoffice')
         with patch('documents.pdf_converter._soffice_bin', return_value='/bin/soffice'), \
-             patch('documents.pdf_converter.subprocess.run', side_effect=OSError('crash')):
+             patch('documents.pdf_converter.subprocess.Popen', side_effect=OSError('crash')):
             self.assertEqual(_convert_via_spawn(self.docx, self.root), self.docx)
 
     def test_daemon_lifecycle_start_and_shutdown(self):

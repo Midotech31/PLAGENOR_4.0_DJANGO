@@ -1523,9 +1523,11 @@ tbody tr:hover { background: var(--primary-50); }
     background: rgba(255,255,255,0.95);
     backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--border);
-    padding: 0 32px;
-    height: 64px;
+    padding: 8px 32px;
+    min-height: 64px;
+    gap: 8px 16px;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     position: sticky;
@@ -1533,6 +1535,7 @@ tbody tr:hover { background: var(--primary-50); }
     z-index: 50;
 }
 .public-nav .nav-brand {
+    overflow-wrap: anywhere;
     font-size: 1.15rem;
     font-weight: 800;
     color: var(--primary);
@@ -1540,17 +1543,26 @@ tbody tr:hover { background: var(--primary-50); }
 }
 .public-nav .nav-links {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 28px;
+    justify-content: center;
+    gap: 6px 22px;
 }
+.public-nav .lang-switcher button { min-height: 34px; }
+.public-nav .nav-account { gap: 10px; }
 .public-nav .nav-links a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    overflow-wrap: anywhere;
     font-size: 0.87rem;
     font-weight: 500;
     color: var(--text-secondary);
     transition: color var(--transition);
 }
 .public-nav .nav-links a:hover { color: var(--primary); }
-.public-nav .nav-links .btn { margin-inline-start: 8px; }
+.public-nav .nav-account a.btn-primary { color: #fff; }
 
 /* Auth CTAs in the public nav — Connexion (ghost) + Inscription (solid),
    both always visible at the top. Selectors are scoped through
@@ -1586,6 +1598,30 @@ tbody tr:hover { background: var(--primary-50); }
     background: var(--primary-dark, #4338ca);
     color: #fff;
     transform: translateY(-1px);
+}
+
+/* Keep DOM/tab order aligned with the visual rows in both directions.
+   Multi-row headers travel with the page rather than covering its content. */
+@media (max-width: 1100px) {
+    .public-nav { position: static; padding-inline: 12px; gap: 6px 12px; }
+    .public-nav .nav-links { column-gap: 14px; }
+}
+@media (min-width: 721px) and (max-width: 960px) {
+    .public-nav { display: grid; grid-template-columns: 1fr auto; justify-items: start; }
+    .public-nav .lang-switcher, .public-nav .nav-account { justify-self: end; }
+}
+@media (max-width: 720px) {
+    .public-nav .nav-links { flex: 1 0 100%; }
+}
+@media (max-width: 480px) {
+    .public-nav .nav-brand { font-size: 1rem; }
+    .public-nav .nav-links:not(.nav-account) {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 2px 6px;
+        text-align: center;
+    }
+    .public-nav .nav-account a { flex: 1; }
 }
 
 .public-footer {
@@ -2173,20 +2209,6 @@ a:has(.service-card):hover .service-card,
     .channel-cards { grid-template-columns: 1fr; margin: -28px 16px 32px; }
     .services-grid { grid-template-columns: 1fr 1fr; padding: 0 16px; }
     .footer-grid { grid-template-columns: 1fr; gap: 32px; }
-    .public-nav { padding: 0 12px; gap: 10px; }
-    .nav-brand { flex-shrink: 0; }
-    /* Keep every link reachable: scroll the bar horizontally instead of
-       hiding items behind a menu the user can't open. */
-    .public-nav .nav-links {
-        gap: 16px;
-        min-width: 0;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;            /* Firefox */
-        flex-wrap: nowrap;
-    }
-    .public-nav .nav-links::-webkit-scrollbar { display: none; }
-    .public-nav .nav-links a { white-space: nowrap; flex-shrink: 0; }
     .auth-card { padding: 28px; }
     .role-selector { grid-template-columns: 1fr; }
     .tab-list { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -2202,9 +2224,6 @@ a:has(.service-card):hover .service-card,
     .hero-logos img { height: 40px; }
     .hero h1 { font-size: 1.6rem; }
     .track-form { flex-direction: column; }
-    /* Keep the brand + primary CTA prominent; secondary links stay
-       reachable via the horizontal scroll set up at the 768 breakpoint. */
-    .nav-brand { font-size: 1rem; }
     .auth-card { padding: 24px 20px; }
 }
 

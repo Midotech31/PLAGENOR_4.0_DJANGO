@@ -3,14 +3,27 @@ from datetime import timedelta
 from decimal import Decimal, ROUND_CEILING
 
 from django.core.exceptions import ValidationError
-from django.db.models import BooleanField, Case, DateField, OuterRef, Subquery, Value, When
+from django.db.models import BooleanField, Case, DateField, F, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Coalesce, Least, TruncDate
 from django.utils import timezone
 
 from erp.models import Article, Capability, StockEntry, StockReceipt
-from erp.permissions import catalog_scope, operational_scope, permitted
+from erp.permissions import catalog_scope, is_manager, operational_scope, permitted
 from .catalog import convert_quantity
+from .links import request_scope
 from .stock import usable_filter
+
+
+def with_entry_visibility(queryset, user):
+    """Stock totals stay complete; request-linked text and search follow read access."""
+    if is_manager(user):
+        return queryset.annotate(visible_request=Coalesce('movement__request__display_id', Value('')),
+            visible_reason=F('movement__reason'))
+    visible = Q(movement__request__in=request_scope(user))
+    return queryset.annotate(
+        visible_request=Case(When(visible, then=F('movement__request__display_id')), default=Value('')),
+        visible_reason=Case(When(Q(movement__request__isnull=True) | visible,
+            then=F('movement__reason')), default=Value('')))
 
 
 def with_availability(queryset):

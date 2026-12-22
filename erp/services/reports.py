@@ -20,6 +20,7 @@ from erp.permissions import grants,is_manager,is_team,operational_scope,permitte
 from .biobank import biobank_scope
 from .report_exports import literal
 from .stock import usable_filter
+from .stock_reporting import with_entry_visibility
 from .work import work_scope
 
 
@@ -104,8 +105,9 @@ def report(user,kind,filters):
     if kind in ('MOVEMENTS','CONSUMPTION','LOSSES'):
         _stock(user)
         qs=operational_scope(StockEntry.objects.all(),user,category_field='container__lot__article__category_id')
+        qs=with_entry_visibility(qs,user)
         qs=_filter(qs,filters,article_field='container__lot__article_id',location_field='location_id',
-            search_fields=('container__code','container__lot__manufacturer_lot','container__lot__article__name','movement__request__display_id'))
+            search_fields=('container__code','container__lot__manufacturer_lot','container__lot__article__name','visible_request'))
         qs=qs.filter(created_at__gte=start,created_at__lt=end)
         if kind=='CONSUMPTION':
             qs=qs.filter(quantity_delta__lt=0,movement__kind__in=['CONSUMPTION','PREPARATION'],movement__reversal__isnull=True)
@@ -123,13 +125,13 @@ def report(user,kind,filters):
                 str(_('Les sorties réellement consommées et les prélèvements de préparations internes sont inclus. Les mouvements contre-passés sont exclus.')))
         if kind=='LOSSES':
             qs=qs.filter(quantity_delta__lt=0,movement__kind__in=['LOSS','BREAKAGE','CONTAMINATION','EXPIRY','DESTRUCTION'],movement__reversal__isnull=True)
-        qs=qs.select_related('container__lot__article__base_unit','movement__actor','movement__request','location').order_by('-created_at','-id')
+        qs=qs.select_related('container__lot__article__base_unit','movement__actor','location').order_by('-created_at','-id')
         headers=[_('Date'),_('Article'),_('Contenant'),_('Lot fabricant'),_('Mouvement'),_('Quantité'),_('Réservation'),_('Unité'),
             _('Emplacement au mouvement'),_('Demande'),_('Opérateur'),_('Justification')]
         return Report(title,headers,qs,lambda obj:[obj.created_at,obj.container.lot.article.code,obj.container.code,
             obj.container.lot.manufacturer_lot,obj.movement.get_kind_display(),obj.quantity_delta,obj.reserved_delta,
-            obj.container.lot.article.base_unit.code,obj.location.code,obj.movement.request.display_id if obj.movement.request_id else '',
-            obj.movement.actor.get_full_name() or obj.movement.actor.username,obj.movement.reason],
+            obj.container.lot.article.base_unit.code,obj.location.code,obj.visible_request,
+            obj.movement.actor.get_full_name() or obj.movement.actor.username,obj.visible_reason],
             str(_('Le journal conserve les écritures et les corrections. Les chiffres de consommation et de pertes excluent leurs mouvements contre-passés.')))
     if kind=='RECEIPTS':
         _stock(user)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -59,6 +60,20 @@ def stats_view(request):
     return render(request, 'dashboard/stats.html', context)
 
 
+class _ExportResponse(FileResponse):
+    """Keep the per-response workspace alive only while the file is streaming."""
+
+    def __init__(self, path, workspace, **kwargs):
+        self.workspace = workspace
+        super().__init__(open(path, 'rb'), **kwargs)
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            self.workspace.cleanup()
+
+
 @login_required
 def stats_export(request):
     """Download the configured activity report (bilan).
@@ -71,6 +86,15 @@ def stats_export(request):
     if request.user.role not in ('SUPER_ADMIN', 'PLATFORM_ADMIN'):
         return HttpResponseForbidden()
 
+    workspace = TemporaryDirectory(prefix='plagenor-stats-')
+    try:
+        return _build_export(request, workspace)
+    except Exception:
+        workspace.cleanup()
+        raise
+
+
+def _build_export(request, workspace):
     filters = _common_filters(request)
     fmt = (request.GET.get('format') or 'xlsx').lower()
 
@@ -82,10 +106,10 @@ def stats_export(request):
         if granularity not in ('month', 'quarter', 'year'):
             granularity = 'month'
         bilan = build_bilan(filters, sections=sections, granularity=granularity)
-        xlsx_path = Path(generate_bilan_excel(bilan, filters, request.user))
+        xlsx_path = Path(generate_bilan_excel(bilan, filters, request.user, output_dir=workspace.name))
         download_name = f"PLAGENOR_Bilan_{datetime.now().strftime('%Y%m%d')}.xlsx"
-        response = FileResponse(
-            open(xlsx_path, 'rb'),
+        response = _ExportResponse(
+            xlsx_path, workspace,
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         )
         response['Content-Disposition'] = f'attachment; filename="{download_name}"'
@@ -96,7 +120,7 @@ def stats_export(request):
     from documents.pdf_converter import convert_docx_to_pdf
 
     bundle = stats_for_user(request.user, **filters)
-    docx_path = Path(generate_stats_report(bundle, filters, request.user))
+    docx_path = Path(generate_stats_report(bundle, filters, request.user, output_dir=workspace.name))
     suffix = '.docx'
     served = docx_path
     if getattr(settings, 'DOCUMENT_PDF_ENABLED', True):
@@ -107,6 +131,6 @@ def stats_export(request):
     download_name = f"PLAGENOR_Statistiques_{datetime.now().strftime('%Y%m%d')}{suffix}"
     content_type = ('application/pdf' if suffix == '.pdf'
                     else 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-    response = FileResponse(open(served, 'rb'), content_type=content_type)
+    response = _ExportResponse(served, workspace, content_type=content_type)
     response['Content-Disposition'] = f'attachment; filename="{download_name}"'
     return response

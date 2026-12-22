@@ -11,7 +11,7 @@ from django.db.models.functions import Coalesce, Least, TruncDate
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from erp.models import (Article, Capability, Location, LocationClosure, StockContainer,
+from erp.models import (AnalysisRun, Article, Capability, Location, LocationClosure, StockContainer,
                        StockEntry, StockLot, StockMovement, StockReceipt, StockReservation)
 from erp.permissions import is_manager, operational_scope, permitted, require, require_manager
 from .catalog import convert_quantity, quantity
@@ -90,6 +90,8 @@ def is_usable(container):
 def _post(movement, container, physical=Decimal(0), reserved=Decimal(0), *, location=None):
     if physical == 0 and reserved == 0:
         return
+    if physical > 0 and StockLot.Status.DESTROYED in (container.status, container.lot.status):
+        raise ValidationError(_('Impossible de réintégrer du stock dans un contenant ou un lot détruit.'))
     new_quantity, new_reserved = container.quantity + physical, container.reserved + reserved
     if new_quantity < 0 or new_reserved < 0 or new_reserved > new_quantity:
         raise ValidationError(_('Stock disponible insuffisant ou réservation incohérente.'))
@@ -180,6 +182,7 @@ def control_container(user, pk, *, expected, status, reason):
     if status not in StockLot.Status.values or not reason.strip():
         raise ValidationError(_('Sélectionnez un état et justifiez le contrôle.'))
     if status == StockLot.Status.AVAILABLE and ((container.use_by and container.use_by < timezone.localdate())
+        or (container.lot.expires_on and container.lot.expires_on < timezone.localdate())
         or container.lot.status != StockLot.Status.AVAILABLE):
         raise ValidationError(_('Un contenant expiré ou un lot bloqué ne peut pas être libéré.'))
     if status == StockLot.Status.DESTROYED and container.quantity:
@@ -256,13 +259,15 @@ def _fifo_received_on(container):
 
 @transaction.atomic
 def remove_stock(user, pk, *, key, amount, unit, kind=StockMovement.Kind.CONSUMPTION,
-                 reason='', request=None, reservation=None, expected=None):
-    from .links import lock_request, require_request
+                 reason='', request=None, reservation=None, expected=None, _run_operation=None):
+    from .links import lock_request, require_new_operation, require_request
     request = lock_request(user, request)
     container = _container(pk)
     capability = Capability.CONSUME_STOCK if kind == StockMovement.Kind.CONSUMPTION else Capability.CONTROL_STOCK
     require_container(user, capability, container)
     require_request(user, request)
+    if request:
+        require_new_operation(request)
     amount = stock_quantity(convert_quantity(container.lot.article, amount, unit)[0])
     payload = {'container': container.pk, 'quantity': amount, 'unit': unit.pk, 'reason': reason,
                'request': request.pk if request else None, 'reservation': reservation.pk if reservation else None}
@@ -278,6 +283,13 @@ def remove_stock(user, pk, *, key, amount, unit, kind=StockMovement.Kind.CONSUMP
         reservation = StockReservation.objects.select_for_update().get(pk=reservation.pk)
         if reservation.container_id != container.pk or reservation.request_id != (request.pk if request else None):
             raise ValidationError(_('La réservation ne correspond pas au contenant et à la demande.'))
+        allocation = getattr(reservation, 'run_allocation', None)
+        if allocation is not None and (
+            _run_operation is None or _run_operation.kind != 'CONFIRM'
+            or _run_operation.run_id != allocation.requirement.run_id or _run_operation.actor_id != user.pk
+            or move.key != uuid.uuid5(_run_operation.key, 'consume:' + str(allocation.pk))
+        ):
+            raise ValidationError(_('Cette réservation est liée à une série. Confirmez la consommation depuis la série analytique.'))
         if kind != StockMovement.Kind.CONSUMPTION or reservation.remaining < amount:
             raise ValidationError(_('Quantité réservée insuffisante.'))
         reserved = amount
@@ -299,11 +311,13 @@ def remove_stock(user, pk, *, key, amount, unit, kind=StockMovement.Kind.CONSUMP
 
 @transaction.atomic
 def reserve_stock(user, pk, *, key, amount, unit, reference, request=None):
-    from .links import lock_request, require_request
+    from .links import lock_request, require_new_operation, require_request
     request = lock_request(user, request)
     container = _container(pk)
     require_container(user, Capability.RESERVE_STOCK, container)
     require_request(user, request)
+    if request:
+        require_new_operation(request)
     amount = stock_quantity(convert_quantity(container.lot.article, amount, unit)[0])
     payload = {'container': container.pk, 'quantity': amount, 'unit': unit.pk,
                'reference': reference, 'request': request.pk if request else None}
@@ -322,10 +336,15 @@ def reserve_stock(user, pk, *, key, amount, unit, reference, request=None):
 
 
 @transaction.atomic
-def release_stock(user, reservation_id, *, key, reason):
+def release_stock(user, reservation_id, *, key, reason, _run_operation=None):
     reservation = StockReservation.objects.get(pk=reservation_id)
     from .links import lock_request
     lock_request(user, reservation.request, allow_closed=True)
+    # Use the same lock order as confirmation/cancellation: request, run, stock.
+    allocation = getattr(reservation, 'run_allocation', None)
+    run = None
+    if allocation is not None:
+        run = AnalysisRun.objects.select_for_update().get(pk=allocation.requirement.run_id)
     container = _container(reservation.container_id)
     require_container(user, Capability.RESERVE_STOCK, container)
     reservation = StockReservation.objects.select_for_update().get(pk=reservation_id)
@@ -341,6 +360,15 @@ def release_stock(user, reservation_id, *, key, reason):
     reservation.version += 1
     reservation.save()
     audit(user, reservation, 'released', before, reason)
+    if run is not None and _run_operation is None and run.status in (AnalysisRun.Status.PLANNED, AnalysisRun.Status.RESERVED):
+        # Manual release (e.g. recalled lot): invalidate open confirmation forms.
+        # During confirmation/cancellation the caller finalizes the run itself.
+        before = snapshot(run)
+        if not StockReservation.objects.filter(run_allocation__requirement__run=run, remaining__gt=0).exists():
+            run.status = AnalysisRun.Status.PLANNED
+        run.version += 1
+        run.save(update_fields=['status', 'version', 'updated_at'])
+        audit(user, run, 'reservation_released', before, reason)
     return move
 
 
@@ -403,7 +431,7 @@ def reverse_stock(user, pk, *, key, reason, _purchase_context=False):
             from .purchases import reverse_delivery
             return reverse_delivery(user,delivery.pk,key=key,reason=reason)
     from .links import lock_request
-    lock_request(user, original.request, allow_closed=True)
+    request = lock_request(user, original.request, allow_closed=True)
     entries = list(original.entries.select_related('container__lot', 'location').order_by('-id'))
     for article_id in sorted({entry.container.lot.article_id for entry in entries}):
         _article(article_id)
@@ -416,6 +444,11 @@ def reverse_stock(user, pk, *, key, reason, _purchase_context=False):
         {'original': original.pk, 'reason': reason}, request=original.request, reason=reason, reverses=original)
     if not created:
         return move
+    if hasattr(original, 'analytical_consumption'):
+        raise ValidationError(_('Cette consommation est confirmée dans une série. Une correction de la série est nécessaire.'))
+    if original.snapshot.get('reservation') and request:
+        from .links import require_new_operation
+        require_new_operation(request)
     if hasattr(original, 'dispatch_line') and original.dispatch_line.returns.filter(movement__reversal__isnull=True).exists():
         raise ValidationError(_('Contre-passez les retours actifs avant de corriger cette distribution.'))
     if not reason.strip() or original.kind in (StockMovement.Kind.RESERVATION, StockMovement.Kind.RELEASE,
@@ -426,6 +459,9 @@ def reverse_stock(user, pk, *, key, reason, _purchase_context=False):
         raise ValidationError(_('Des écritures ultérieures existent. Utilisez un inventaire contrôlé pour corriger le solde.'))
     for entry in entries:
         container = containers[entry.container_id]
+        if entry.quantity_delta < 0:
+            from .safety import enforce_storage
+            enforce_storage(container.lot.article, _location(entry.location_id), exclude=container)
         _post(move, container, -entry.quantity_delta, -entry.reserved_delta, location=entry.location)
         container.location = entry.location
         container.save(update_fields=['location', 'updated_at'])

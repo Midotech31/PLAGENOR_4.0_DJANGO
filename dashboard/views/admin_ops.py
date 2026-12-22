@@ -4,15 +4,15 @@ from django.shortcuts import render, get_object_or_404, redirect
 from dashboard.utils import redirect_back, redirect_to_detail, safe_int, safe_float
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Avg, Count, Sum, Q
+from django.db.models import Avg, Count, Prefetch, Sum, Q
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from accounts.models import MemberProfile, Cheer, PointsHistory
 from core.models import Request, RequestHistory, RequestComment, Invoice
 from core.workflow import get_allowed_transitions, transition
-from core.assignment import get_recommended_members
-from core.assignment import get_assignment_candidates, member_ineligibility_reasons
+from core.assignment import (INITIAL_ASSIGNMENT, assignment_mode, get_assignment_candidates,
+                             get_recommended_members, member_ineligibility_reasons)
 from core.registry import get_service_def
 from core.pricing import calculate_price
 from core.exceptions import (
@@ -76,13 +76,16 @@ def index(request):
     # Requests ready for assignment — newly-ready requests plus tasks an
     # analyst declined (back to ASSIGNED with no assignee).
     assignable_requests = Request.objects.filter(
-        Q(status__in=['IBTIKAR_CODE_SUBMITTED', 'INVOICE_GENERATED'])
-        | Q(status='ASSIGNED', assigned_to__isnull=True)
+        Q(channel='IBTIKAR', status=INITIAL_ASSIGNMENT['IBTIKAR'])
+        | Q(channel='GENOCLAB', status=INITIAL_ASSIGNMENT['GENOCLAB'])
+        | Q(status='ASSIGNED', assigned_to__isnull=True),
+        archived=False,
     ).select_related('service', 'requester').order_by('-created_at')
     assignment_members = list(MemberProfile.objects.select_related('user').prefetch_related('techniques').order_by(
         'user__last_name', 'user__first_name', 'pk'))
     for req in assignable_requests:
         req.assignment_candidates = get_assignment_candidates(req.service, members=assignment_members, current_request=req)
+        req.has_eligible_candidates = any(not candidate['reasons'] for candidate in req.assignment_candidates)
 
     # Requests needing report review
     review_requests = Request.objects.filter(
@@ -199,28 +202,24 @@ def request_detail(request, pk):
     """Full request preview — shows all submitted data for review."""
     from core.models import Message
 
-    req = get_object_or_404(Request.objects.select_related('service', 'assigned_to__user'), pk=pk)
+    details = Request.objects.select_related('service', 'requester', 'assigned_to__user').prefetch_related(
+        Prefetch('informed_members', queryset=MemberProfile.objects.select_related('user')),
+    )
+    req = get_object_or_404(details, pk=pk)
     history = req.history.select_related('actor').order_by('created_at')
     comments = req.comments.select_related('author').order_by('created_at')
     messages_list = Message.objects.filter(request=req).select_related('from_user', 'to_user').order_by('created_at')
-    allowed = get_allowed_transitions(req)
+    allowed = [step for step in get_allowed_transitions(req)
+               if step != 'REPORT_UPLOADED' and not (step == 'COMPLETED' and req.requester_id)]
 
     # Load YAML service definition for parameter labels
     yaml_def = None
     if req.service:
         yaml_def = get_service_def(req.service.code)
 
-    # Pre-compute the "still in the analyst pipeline" flag for the
-    # template. Django's {% if x in 'A B C'.split %} hack tries to call
-    # str.split as an attribute and fails with TemplateSyntaxError, so
-    # we hand the check off here instead.
-    REASSIGN_ACTIVE_STATES = (
-        'ASSIGNED', 'APPOINTMENT_PROPOSED', 'APPOINTMENT_CONFIRMED',
-        'SAMPLE_RECEIVED', 'ANALYSIS_STARTED', 'ANALYSIS_FINISHED',
-    )
-    can_initial_assign = req.status in ('IBTIKAR_CODE_SUBMITTED', 'INVOICE_GENERATED')
+    mode = assignment_mode(req)
     assignment_candidates = get_assignment_candidates(
-        req.service, None if can_initial_assign else req.assigned_to_id, current_request=req)
+        req.service, None if mode == 'initial' else req.assigned_to_id, current_request=req) if mode else []
     context = {
         'req': req,
         'history': history,
@@ -228,13 +227,14 @@ def request_detail(request, pk):
         'messages_list': messages_list,
         'allowed_transitions': allowed,
         'yaml_def': yaml_def,
-        'available_members': MemberProfile.objects.filter(available=True).select_related('user'),
+        'available_members': MemberProfile.objects.filter(
+            available=True, user__role='MEMBER', user__is_active=True).select_related('user'),
         'assignment_candidates': assignment_candidates,
         'has_eligible_candidates': any(not candidate['reasons'] for candidate in assignment_candidates),
-        'can_assign': can_initial_assign or (req.status == 'ASSIGNED' and req.assigned_to_id is None),
+        'can_assign': mode in ('initial', 'replacement'),
         'status_choices': Request.STATUS_CHOICES,
         'now': timezone.now(),
-        'can_reassign_active': req.status in REASSIGN_ACTIVE_STATES,
+        'can_reassign_active': mode == 'reassignment',
         'invoices': Invoice.objects.filter(request=req),
         'can_issue_invoice': req.channel == 'GENOCLAB' and bool(req.quote_detail.get('items'))
             and req.status not in ('REQUEST_CREATED', 'QUOTE_DRAFT', 'QUOTE_SENT', 'QUOTE_VALIDATED_BY_CLIENT', 'QUOTE_REJECTED_BY_CLIENT', 'REJECTED')
@@ -249,6 +249,12 @@ def transition_request(request, pk):
         return HttpResponseForbidden()
     req = get_object_or_404(Request, pk=pk)
     to_status = request.POST.get('to_status', '')
+    if to_status == 'REPORT_UPLOADED' or (to_status == 'COMPLETED' and req.requester_id):
+        return HttpResponseForbidden()
+    # A legacy pre-filled FK does not establish present eligibility.
+    if to_status == 'ASSIGNED':
+        messages.error(request, _('Utilisez le formulaire d’affectation pour choisir un analyste.'))
+        return redirect_to_detail(request, req, 'dashboard:admin_ops')
     notes = request.POST.get('notes', '')
     try:
         transition(req, to_status, request.user, notes=notes)
@@ -279,8 +285,8 @@ def assign_request(request, pk):
                 raise Http404
             previous = profiles.get(req.assigned_to_id)
             reason = (request.POST.get('reason', '') or '').strip()
-            is_initial_assign = req.status in ('IBTIKAR_CODE_SUBMITTED', 'INVOICE_GENERATED')
-            if previous is not None and previous.pk == member.pk and not is_initial_assign:
+            mode = assignment_mode(req)
+            if previous is not None and previous.pk == member.pk and mode != 'initial':
                 messages.warning(request, "L'analyste sélectionné est déjà l'assigné de cette demande.")
                 return redirect_to_detail(request, req, 'dashboard:admin_ops')
 
@@ -289,29 +295,7 @@ def assign_request(request, pk):
                 messages.error(request, _('Affectation impossible : %(reasons)s') % {'reasons': ' '.join(reasons)})
                 return redirect_to_detail(request, req, 'dashboard:admin_ops')
 
-            # Reassignment paths
-            # ──────────────────
-            #   1) Decline-rebound:  status=ASSIGNED & assigned_to=None       (the
-            #      analyst declined; admin picks a replacement; no status edge).
-            #   2) Active reassignment: assigned_to is set on a request that is
-            #      still in the analyst's hands (ASSIGNED through ANALYSIS_FINISHED).
-            #      Used when the assignee is late / absent / off. We require a
-            #      non-empty reason for the audit trail, log_action, and notify
-            #      both the outgoing and incoming analyst.
-            #   3) Standard assignment: post-validation states that flow into the
-            #      analyst pipeline (IBTIKAR_CODE_SUBMITTED, ORDER_UPLOADED,
-            #      INVOICE_GENERATED). Drives the state machine transition.
-            REASSIGN_ACTIVE_STATES = (
-                'ASSIGNED', 'APPOINTMENT_PROPOSED', 'APPOINTMENT_CONFIRMED',
-                'SAMPLE_RECEIVED', 'ANALYSIS_STARTED', 'ANALYSIS_FINISHED',
-            )
-            is_decline_rebound = (req.status == 'ASSIGNED' and previous is None)
-            is_active_reassignment = (
-                previous is not None
-                and previous.pk != member.pk
-                and req.status in REASSIGN_ACTIVE_STATES
-            )
-            if not (is_decline_rebound or is_active_reassignment or is_initial_assign):
+            if not mode:
                 messages.error(
                     request,
                     f"La demande {req.display_id} n'est pas prête pour l'assignation "
@@ -319,7 +303,7 @@ def assign_request(request, pk):
                 )
                 return redirect_to_detail(request, req, 'dashboard:admin_ops')
 
-            if is_active_reassignment and len(reason) < 5:
+            if mode == 'reassignment' and len(reason) < 5:
                 messages.error(
                     request,
                     "Une raison (retard, absence, congé, surcharge…) d'au moins "
@@ -327,18 +311,15 @@ def assign_request(request, pk):
                 )
                 return redirect_to_detail(request, req, 'dashboard:admin_ops')
 
+            # Decisions belong to one assignment; the old response stays in history.
             req.assigned_to = member
-            if is_active_reassignment:
-                # Reset assignment_accepted so the new analyst has to accept the
-                # task explicitly — they shouldn't inherit the previous one's
-                # acceptance flag.
-                req.assignment_accepted = False
-                req.assignment_accepted_at = None
-                req.save(update_fields=['assigned_to', 'assignment_accepted', 'assignment_accepted_at'])
-            else:
-                req.save(update_fields=['assigned_to'])
+            req.assignment_accepted = req.assignment_declined = False
+            req.assignment_accepted_at = None
+            req.assignment_decline_reason = ''
+            req.save(update_fields=['assigned_to', 'assignment_accepted', 'assignment_accepted_at',
+                                    'assignment_declined', 'assignment_decline_reason', 'updated_at'])
 
-            if is_decline_rebound:
+            if mode == 'replacement':
                 RequestHistory.objects.create(
                     request=req, from_status='ASSIGNED', to_status='ASSIGNED',
                     actor=request.user, notes=f"Réassigné à {member.user.get_full_name()}",
@@ -351,8 +332,8 @@ def assign_request(request, pk):
                 messages.success(request, f"Demande {req.display_id} réassignée à {member.user.get_full_name()}.")
                 return redirect_to_detail(request, req, 'dashboard:admin_ops')
 
-            if is_active_reassignment:
-                # No status edge — we stay in REASSIGN_ACTIVE_STATES. The audit
+            if mode == 'reassignment':
+                # No status edge — we stay in the current state. The audit
                 # entry uses status→status so the timeline still shows the event.
                 RequestHistory.objects.create(
                     request=req, from_status=req.status, to_status=req.status,
@@ -483,7 +464,7 @@ def download_quote(request, pk):
 
     user = request.user
     is_admin = user.role in ('SUPER_ADMIN', 'PLATFORM_ADMIN')
-    is_owner = (req.requester_id == user.pk)
+    is_owner = req.requester_id == user.pk and req.client_quote_visible
     is_assignee = (
         req.assigned_to is not None
         and req.assigned_to.user_id == user.pk
@@ -533,6 +514,7 @@ def download_invoice(request, pk):
 
 
 @admin_required
+@transaction.atomic
 def manage_observers(request, pk):
     """Add or remove read-only observers on a request.
 
@@ -547,13 +529,16 @@ def manage_observers(request, pk):
     """
     if request.method != 'POST':
         return HttpResponseForbidden()
-    req = get_object_or_404(Request, pk=pk)
+    req = get_object_or_404(Request.objects.select_for_update(), pk=pk)
     action = request.POST.get('action', '').strip()
     member_id = request.POST.get('member_id', '').strip()
     if action not in ('add', 'remove') or not member_id:
         messages.error(request, "Action invalide.")
         return redirect_to_detail(request, req, 'dashboard:admin_ops')
-    member = get_object_or_404(MemberProfile, pk=member_id)
+    members = MemberProfile.objects.select_related('user')
+    if action == 'add':
+        members = members.filter(available=True, user__is_active=True, user__role='MEMBER')
+    member = get_object_or_404(members, pk=member_id)
 
     if action == 'add':
         # Don't add the assignee as an observer — they already have full
@@ -715,21 +700,23 @@ def report_review(request, pk):
                 messages.error(request, str(e))
         elif action == 'send_back':
             revision_notes = request.POST.get('revision_notes', '')
-            req.admin_revision_notes = revision_notes
-            req.save(update_fields=['admin_revision_notes'])
             try:
-                transition(
-                    req, 'ANALYSIS_STARTED', request.user,
-                    notes=f"Rapport renvoyé pour révision. {revision_notes}".strip()
-                )
-                # Notify the assigned analyst about the revision
-                if req.assigned_to:
-                    Notification.objects.create(
-                        user=req.assigned_to.user,
-                        message=f"{req.display_id}: Rapport renvoyé pour révision. {revision_notes}".strip(),
-                        request=req,
-                        notification_type='WORKFLOW',
+                with transaction.atomic():
+                    req = get_object_or_404(Request.objects.select_for_update(), pk=pk)
+                    req.admin_revision_notes = revision_notes
+                    req.save(update_fields=['admin_revision_notes'])
+                    transition(
+                        req, 'ANALYSIS_STARTED', request.user,
+                        notes=f"Rapport renvoyé pour révision. {revision_notes}".strip()
                     )
+                    # Notify the assigned analyst about the revision
+                    if req.assigned_to:
+                        Notification.objects.create(
+                            user=req.assigned_to.user,
+                            message=f"{req.display_id}: Rapport renvoyé pour révision. {revision_notes}".strip(),
+                            request=req,
+                            notification_type='WORKFLOW',
+                        )
                 messages.success(request, f"Rapport {req.display_id} renvoyé pour révision.")
             except (InvalidTransitionError, AuthorizationError, ValueError) as e:
                 messages.error(request, str(e))
@@ -769,30 +756,33 @@ def adjust_cost(request, pk):
 
     with transaction.atomic():
         req = get_object_or_404(Request.objects.select_for_update(), pk=pk)
+        if req.archived or req.status in ('COMPLETED', 'CLOSED', 'REJECTED', 'ARCHIVED'):
+            return HttpResponseForbidden()
+        if req.channel == 'IBTIKAR' and IbtikarSubmission.objects.filter(request=req).exists():
+            return redirect('ibtikar:staff', pk=req.pk)
         if req.channel == 'GENOCLAB' and req.status not in ('REQUEST_CREATED', 'QUOTE_DRAFT', 'QUOTE_REJECTED_BY_CLIENT'):
             return HttpResponseForbidden('Le devis émis est verrouillé.')
-        old_price = req.admin_validated_price or req.budget_amount or req.quote_amount
+        old_price = req.admin_validated_price
+        if old_price is None:
+            old_price = req.budget_amount if req.channel == 'IBTIKAR' else req.quote_amount
         req.admin_validated_price = price
         req.save(update_fields=['admin_validated_price'])
 
-        # Keep the financial mutation and its audit evidence indivisible.
+        # Never copy a free-text justification into infrastructure logs.
         from core.audit import log_action
-        log_action(
-            action='COST_ADJUSTMENT',
-            entity_type='REQUEST',
-            entity_id=str(req.id),
-            actor=request.user,
-            details={
-                'old_price': str(old_price),
-                'new_price': str(price),
-                'justification': justification,
-            }
+        from core.models import RequestHistory
+        event = RequestHistory.objects.create(
+            request=req, actor=request.user, from_status=req.status, to_status=req.status,
+            notes=f'Ajustement tarifaire : {old_price} → {price} DA. {justification}',
         )
-    
+        transaction.on_commit(lambda: log_action(
+            action='COST_ADJUSTMENT', entity_type='REQUEST', entity_id=str(req.pk),
+            actor=request.user, details={'event_id': event.pk},
+        ))
+
     messages.success(
         request,
-        f"Coût ajusté pour {req.display_id}: {price:,.0f} DA. "
-        f"Justification: {justification}",
+        _("Ajustement tarifaire enregistré."),
     )
     return redirect_to_detail(request, req, 'dashboard:admin_ops')
 

@@ -215,14 +215,24 @@ class CompleteViewContracts(TestCase):
             self.req.requester=self.users[role];self.req.status=status
             self.req.channel='IBTIKAR' if role=='REQUESTER' else 'GENOCLAB'
             self.req.save()
-            target='dashboard.views.client.transition' if role=='CLIENT' else 'core.workflow.transition'
-            with patch(target,side_effect=InvalidTransitionError('Changed')):
+            self.req.report_file.save('review.pdf', self.pdf())
+            self.req.history.create(from_status='REPORT_UPLOADED', to_status='REPORT_VALIDATED')
+            self.req.history.create(from_status='REPORT_VALIDATED', to_status=status)
+            with patch('core.workflow.transition',side_effect=InvalidTransitionError('Changed')) as change:
                 self.call(module.confirm_receipt,role,pk=self.req.pk)
+            change.assert_called_once()
             self.req.refresh_from_db();self.assertEqual(self.req.status,status)
+            self.assertFalse(self.req.receipt_confirmed)
         self.req.channel='IBTIKAR';self.req.status='IBTIKAR_SUBMISSION_PENDING';self.req.save()
-        with patch('core.workflow.transition',side_effect=InvalidTransitionError('Changed')):
+        with patch('core.ibtikar.services.record_code',side_effect=ValidationError('Changed')) as record:
             self.call(requester.submit_ibtikar_code,'REQUESTER',data={'ibtikar_code':'NATIONAL123'},pk=self.req.pk)
+        record.assert_called_once()
+        self.req.refresh_from_db()
+        self.assertFalse(self.req.ibtikar_external_code)
+        self.assertEqual(self.req.status, 'IBTIKAR_SUBMISSION_PENDING')
+        self.call(requester.submit_ibtikar_code,'REQUESTER',data={'ibtikar_code':'NATIONAL123'},pk=self.req.pk)
         self.req.refresh_from_db();self.assertEqual(self.req.ibtikar_external_code,'NATIONAL123')
+        self.assertEqual(self.req.status, 'IBTIKAR_CODE_SUBMITTED')
 
     def test_superadmin_commands_reject_get(self):
         for name in ('service_create','technique_create','content_update','announcement_create','content_save',
@@ -343,15 +353,21 @@ class CompleteViewContracts(TestCase):
         with self.assertRaises(Http404):self.call(report.rate_report,'CLIENT',data={'rating':5},token=missing)
         self.req.report_token=uuid.uuid4();self.req.channel='IBTIKAR';self.req.save()
         with self.assertRaises(Http404):self.call(report.download_report,'CLIENT',method='get',token=self.req.report_token)
-        self.req.report_file='reports/absent.pdf';self.req.assigned_to=self.member;self.req.save()
+        self.req.status='SENT_TO_REQUESTER'
+        self.req.assigned_to=self.member
+        self.req.report_file.save('absent.pdf',self.pdf())
+        self.req.history.create(from_status='REPORT_UPLOADED', to_status='REPORT_VALIDATED')
+        self.req.history.create(from_status='REPORT_VALIDATED', to_status='SENT_TO_REQUESTER')
         self.assertEqual(self.call(report.download_report,'CLIENT',method='get',token=self.req.report_token).status_code,302)
         self.assertEqual(self.call(report.protected_report_media,'CLIENT',method='get',path='absent.pdf').status_code,302)
+        self.req.report_file.storage.delete(self.req.report_file.name)
         for fn,kwargs in ((report.serve_media,{'path':'reports/absent.pdf'}),
                           (report.protected_report_media,{'path':'nonexistent.pdf'}),
                           (report.protected_report_media,{'path':'absent.pdf'})):
             with self.assertRaises(Http404):self.call(fn,'PLATFORM_ADMIN',method='get',**kwargs)
         for method,data in [('get',{}),('post',{'rating':0})]:
             self.assertEqual(self.call(report.rate_report,'CLIENT',method=method,data=data,token=self.req.report_token).status_code,302)
+        self.req.report_file.save('restored.pdf',self.pdf())
         self.assertEqual(self.call(report.acknowledge_citation,'CLIENT',token=self.req.report_token).status_code,200)
         self.req.refresh_from_db();self.assertTrue(self.req.citation_acknowledged)
         report._notify_report_consulted(self.req)

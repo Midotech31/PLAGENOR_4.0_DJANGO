@@ -75,6 +75,8 @@ ROLE_PERMISSIONS = {
 
 def get_allowed_transitions(request_obj):
     """Return graph edges with the verified, already-paid revision path."""
+    if request_obj.archived:
+        return []
     allowed = set(get_allowed_next_states(request_obj.channel, request_obj.status))
     if _paid_revision(request_obj):
         allowed = {'REPORT_UPLOADED'}
@@ -129,6 +131,14 @@ def transition(request_obj, to_status, actor, notes='', force=False):
     with transaction.atomic():
         locked = Request.objects.select_for_update().get(pk=request_obj.pk)
         old_status = locked.status
+        if force and (getattr(actor, 'role', '') != 'SUPER_ADMIN' or not notes.strip()):
+            raise AuthorizationError('Un forçage exige le Superadmin et une justification.')
+
+        if locked.archived:
+            raise InvalidTransitionError(_('Cette demande est rejetée ou archivée.'))
+        if to_status == 'COMPLETED' and locked.requester_id and locked.requester_id != getattr(actor, 'pk', None):
+            if not locked.receipt_confirmed or not locked.receipt_confirmed_at:
+                raise InvalidTransitionError(_('La confirmation du destinataire est requise.'))
         if locked.channel == 'IBTIKAR' and to_status in ('VALIDATION_FINANCE', 'PLATFORM_NOTE_GENERATED', 'ASSIGNED', 'ANALYSIS_STARTED', 'COMPLETED'):
             from core.ibtikar.models import IbtikarSubmission
             form = IbtikarSubmission.objects.filter(request=locked).first()
@@ -136,9 +146,6 @@ def transition(request_obj, to_status, actor, notes='', force=False):
                 raise InvalidTransitionError(_('Le formulaire et son tarif doivent être validés avant cette étape.'))
             if form and locked.service_id and locked.service.code in ('EGTP-Lyoph', 'EGTP-PSM') and to_status in ('ASSIGNED', 'ANALYSIS_STARTED') and form.staff.get('technical_validation') != 'accepted':
                 raise InvalidTransitionError(_('La compatibilité technique doit être validée par PLAGENOR.'))
-        if force and (getattr(actor, 'role', '') != 'SUPER_ADMIN' or not notes.strip()):
-            raise AuthorizationError('Un forçage exige le Superadmin et une justification.')
-
         if not force:
             allowed = get_allowed_transitions(locked)
             if to_status not in allowed:
@@ -198,6 +205,9 @@ def transition(request_obj, to_status, actor, notes='', force=False):
             from documents.generators import generate_quote
             generate_quote(locked)
 
+        # Capture the real balance change on the same transition, including
+        # an absent declaration (NULL) or an exhausted declaration (0).
+        evidence = _deduct_ibtikar_on_complete(locked, old_status, to_status)
         RequestHistory.objects.create(
             request=locked,
             from_status=old_status,
@@ -205,11 +215,8 @@ def transition(request_obj, to_status, actor, notes='', force=False):
             actor=actor,
             notes=notes,
             forced=force,
+            **(evidence or {}),
         )
-
-        # This is money-critical and belongs in the same transaction as the
-        # state and history updates. Any failure rolls the transition back.
-        _deduct_ibtikar_on_complete(locked, old_status, to_status)
 
         # Notifications, email and document rendering are noncritical side
         # effects. Run only after the database commit so a later rollback can
@@ -425,16 +432,15 @@ def _deduct_ibtikar_on_complete(request_obj, old_status, to_status):
     the request to COMPLETED — that's the moment the candidate has the
     deliverable in hand.
 
-    The actual amount deducted is ``budget_amount`` (the resolved cost
+    The expected cost is ``budget_amount`` (the resolved cost
     captured at submission and refined into ``admin_validated_price`` if
     the admin re-priced the request). We prefer ``admin_validated_price``
     when present, fall back to ``budget_amount``, and skip silently if
     neither is set.
 
-    Debits exactly once per request: the ``budget_deducted`` flag is claimed
-    under ``SELECT … FOR UPDATE`` before any money moves, so replaying the
-    COMPLETED transition (an admin forces the request back and the requester
-    confirms again) or two concurrent confirmations can never debit twice.
+    Under the request lock, prior settlement evidence prevents replay even
+    if the original balance was zero or missing. Historical positive flags
+    remain authoritative without inferring amounts or touching old events.
 
     Failures here block and roll back the transition because balance, status,
     history, and the idempotency flag are one financial transaction.
@@ -452,16 +458,19 @@ def _deduct_ibtikar_on_complete(request_obj, old_status, to_status):
     )
     if amount <= 0:
         return
-    if request_obj.budget_deducted:
+    if request_obj.budget_deducted or request_obj.history.filter(ibtikar_expected__isnull=False).exists():
         logger.info(
-            "IBTIKAR deduction skipped for %s: budget already deducted.",
+            "IBTIKAR deduction skipped for %s: settlement already recorded.",
             request_obj.display_id)
         return
     from accounts.models import User
     from core.financial import deduct_ibtikar_balance
     locked_requester = User.objects.select_for_update().get(pk=requester.pk)
-    deduct_ibtikar_balance(
+    result = deduct_ibtikar_balance(
         locked_requester, amount,
         reason=f"COMPLETED:{request_obj.display_id}")
-    request_obj.budget_deducted = True
-    request_obj.save(update_fields=['budget_deducted'])
+    applied = None if result['skipped'] else result['deducted']
+    if applied:
+        request_obj.budget_deducted = True
+        request_obj.save(update_fields=['budget_deducted'])
+    return {'ibtikar_expected': amount, 'ibtikar_applied': applied}

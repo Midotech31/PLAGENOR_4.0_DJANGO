@@ -12,13 +12,13 @@ from django.views.decorators.http import require_POST
 
 from core.exceptions import PricingConfigurationError
 from core.service_eligibility import services_for
-from core.ibtikar.forms import SchemaForm, cleaned_samples, make_sample_formset
+from core.ibtikar.forms import SchemaForm, cleaned_samples, make_sample_formset, original_inputs
 from core.ibtikar.workspace import workspace_context
 from core.ibtikar.schema import reference_projection, project_group
 from core.ibtikar.legacy import legacy_initial
 from core.ibtikar.models import IbtikarAttachment, IbtikarSubmission
 from core.ibtikar.schema import definitions, get_schema, label, projection, active_names, schema_for_service, active_data
-from core.ibtikar.services import EDITABLE, save_staff, save_submission, serializable
+from core.ibtikar.services import can_edit_staff, can_edit_submission, save_staff, save_submission, serializable
 from core.models import FinancialVisibility, Request, Service
 from core.ratelimit import rate_limit
 
@@ -48,13 +48,7 @@ def get_request(request, pk=None, token=None):
 
 
 def may_edit(request, req, token=None):
-    if req.status not in EDITABLE:
-        return False
-    if token and req.submitted_as_guest and req.guest_token == token:
-        return req.status in ('DRAFT', 'SUBMITTED')
-    user = user_actor(request)
-    return bool(user and (user.role in ('SUPER_ADMIN', 'PLATFORM_ADMIN')
-                         or req.requester_id == user.pk and req.status in ('DRAFT', 'SUBMITTED')))
+    return can_edit_submission(req, user_actor(request), token)
 
 
 def detail_url(req, token=None):
@@ -157,7 +151,8 @@ def editor(request, code=None, pk=None, token=None):
                 saved = save_submission(service=service, schema=schema,
                     applicant=app_form.cleaned_data, parameters=param_form.cleaned_data,
                     samples=sample_values, files=upload_form.cleaned_data, actor=actor,
-                    req=req, revision=revision, draft=draft,
+                    req=req, revision=revision, draft=draft, guest_token=token,
+                    original_inputs=original_inputs(formset),
                     legacy_data=legacy['legacy_data'] if legacy else imported.get('legacy_data') if imported else None)
             except (ValidationError, PricingConfigurationError) as exc:
                 errors.extend(exc.messages if isinstance(exc, ValidationError) else [str(exc)])
@@ -201,19 +196,20 @@ def detail(request, pk=None, token=None):
             [field for field in current.schema['staff'] if field['name'] in ('validated_price', 'price_justification')],
             current.staff, get_language() or 'fr',
         )
+    from documents.views import _can_download_request_doc
     return render(request, 'ibtikar/detail.html', {
+        'can_download': bool(token) or _can_download_request_doc(request.user, req),
         'internal_staff': internal_staff,
         **workspace_context(request),
         'req': req, 'submission': current, 'projection': project, 'attachments': attachments,
         'can_edit': may_edit(request, req, token),
         'edit_url': reverse('ibtikar:guest_edit', args=[token]) if token else reverse('ibtikar:edit', args=[req.pk]),
         'document_url': reverse('documents:guest_ibtikar_form', args=[token]) if token else reverse('documents:ibtikar_form', args=[req.pk]),
-        'can_staff': bool(req.status not in ('COMPLETED', 'CLOSED', 'ARCHIVED', 'REJECTED') and user and (user.role in ('SUPER_ADMIN', 'PLATFORM_ADMIN')
-                          or user.role == 'MEMBER' and req.assigned_to_id and req.assigned_to.user_id == user.pk)),
+        'can_staff': can_edit_staff(req, user),
         'prices_visible': visible_prices(request), 'guest_token': token,
         'operations_url': (reverse('track') + '?q=' + str(token)) if token else (reverse('dashboard:requester_request_detail', args=[req.pk]) if user and user.role == 'REQUESTER' else reverse('dashboard:admin_request_detail', args=[req.pk]) if user and user.role in ('SUPER_ADMIN','PLATFORM_ADMIN') else reverse('dashboard:router')),
         'code_url': reverse('ibtikar:guest_code', args=[token]) if token else reverse('ibtikar:code', args=[req.pk]),
-        'can_code': req.status in ('IBTIKAR_SUBMISSION_PENDING', 'IBTIKAR_CODE_SUBMITTED') and (bool(token) or bool(user and req.requester_id == user.pk)),
+        'can_code': not req.archived and req.status in ('IBTIKAR_SUBMISSION_PENDING', 'IBTIKAR_CODE_SUBMITTED') and (bool(token) or bool(user and req.requester_id == user.pk)),
     })
 
 
@@ -222,9 +218,7 @@ def staff_editor(request, pk):
     req = get_request(request, pk)
     current = get_object_or_404(IbtikarSubmission, request=req)
     user = user_actor(request)
-    allowed = user and (user.role in ('SUPER_ADMIN', 'PLATFORM_ADMIN') or
-                       user.role == 'MEMBER' and req.assigned_to_id and req.assigned_to.user_id == user.pk)
-    if not allowed:
+    if not can_edit_staff(req, user):
         return HttpResponseForbidden()
     specs = current.schema['staff']
     if user.role == 'MEMBER':

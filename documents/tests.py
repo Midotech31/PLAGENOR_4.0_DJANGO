@@ -7,10 +7,12 @@ up afterwards.
 """
 import os
 import shutil
+import subprocess
 import tempfile
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import skipUnless
 from unittest.mock import MagicMock, patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -313,6 +315,16 @@ class PdfConverterTests(SimpleTestCase):
         with self.assertRaises(FileNotFoundError):
             convert_docx_to_pdf(Path(self.tmp) / 'missing.docx')
 
+    @skipUnless(os.name == 'posix', 'POSIX no-output executable')
+    def test_stale_pdf_is_not_a_successful_conversion(self):
+        from documents.pdf_converter import _convert_via_spawn
+
+        previous = self.docx.with_suffix('.pdf')
+        previous.write_bytes(b'%PDF-1.7 previous')
+        with patch('documents.pdf_converter._soffice_bin', return_value='/bin/true'):
+            self.assertEqual(_convert_via_spawn(self.docx, self.docx.parent), self.docx)
+        self.assertEqual(previous.read_bytes(), b'%PDF-1.7 previous')
+
     @override_settings(DOCUMENT_PDF_ENABLED=True, DOCUMENT_PDF_BACKEND='spawn')
     def test_spawn_success_failure_timeout_and_missing_binary(self):
         from documents.pdf_converter import _convert_via_spawn, convert_docx_to_pdf
@@ -322,20 +334,72 @@ class PdfConverterTests(SimpleTestCase):
         with patch('documents.pdf_converter._soffice_bin', return_value=None):
             self.assertEqual(convert_docx_to_pdf(self.docx, out), self.docx)
 
-        def successful_run(*args, **kwargs):
-            (out / 'source.pdf').write_bytes(b'%PDF')
-            return SimpleNamespace(returncode=0, stdout='ok', stderr='')
+        def output(cmd, payload=b'%PDF-1.7 fresh'):
+            target = Path(cmd[cmd.index('--outdir') + 1])
+            self.assertNotEqual(target, out)
+            (target / 'source.pdf').write_bytes(payload)
+            return 0
 
-        with patch('documents.pdf_converter._soffice_bin', return_value='/usr/bin/soffice'), \
-             patch('documents.pdf_converter.subprocess.run', side_effect=successful_run):
-            self.assertEqual(_convert_via_spawn(self.docx, out), out / 'source.pdf')
-        (out / 'source.pdf').unlink()
-        with patch('documents.pdf_converter._soffice_bin', return_value='/usr/bin/soffice'), \
-             patch('documents.pdf_converter.subprocess.run', return_value=SimpleNamespace(returncode=1, stdout='', stderr='bad')):
-            self.assertEqual(_convert_via_spawn(self.docx, out), self.docx)
-        with patch('documents.pdf_converter._soffice_bin', return_value='/usr/bin/soffice'), \
-             patch('documents.pdf_converter.subprocess.run', side_effect=__import__('subprocess').TimeoutExpired('x', 1)):
-            self.assertEqual(_convert_via_spawn(self.docx, out), self.docx)
+        pdf = out / 'source.pdf'
+        pdf.write_bytes(b'previous')
+        with patch('documents.pdf_converter._soffice_bin', return_value='/usr/bin/soffice'):
+            with patch('documents.pdf_converter._run_soffice', side_effect=output):
+                self.assertEqual(_convert_via_spawn(self.docx, out), pdf)
+            self.assertEqual(pdf.read_bytes(), b'%PDF-1.7 fresh')
+            with patch('documents.pdf_converter._run_soffice', side_effect=lambda cmd: output(cmd, b'broken')):
+                self.assertEqual(_convert_via_spawn(self.docx, out), self.docx)
+            with patch('documents.pdf_converter._run_soffice', return_value=1):
+                self.assertEqual(_convert_via_spawn(self.docx, out), self.docx)
+            with patch('documents.pdf_converter._run_soffice', side_effect=subprocess.TimeoutExpired('x', 1)):
+                self.assertEqual(_convert_via_spawn(self.docx, out), self.docx)
+        self.assertEqual(pdf.read_bytes(), b'%PDF-1.7 fresh')
+        self.assertEqual(list(out.iterdir()), [pdf])
+
+    def test_non_posix_timeout_kills_only_direct_process(self):
+        from documents.pdf_converter import _run_soffice
+
+        with patch('documents.pdf_converter.os') as platform, \
+             patch('documents.pdf_converter.subprocess.Popen') as popen:
+            platform.name = 'nt'
+            proc = popen.return_value.__enter__.return_value
+            proc.wait.side_effect = subprocess.TimeoutExpired('converter', 1)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                _run_soffice(['converter'], timeout=1)
+            self.assertFalse(popen.call_args.kwargs['start_new_session'])
+            proc.kill.assert_called_once_with()
+            platform.killpg.assert_not_called()
+
+    @skipUnless(os.name == 'posix', 'POSIX process groups')
+    def test_timeout_stops_launcher_and_descendant(self):
+        import fcntl
+        import sys
+        import time
+        from documents.pdf_converter import _run_soffice
+
+        # A child inherits the locked descriptor. If only the launcher dies,
+        # the non-blocking lock cannot be reacquired until the child exits.
+        lock = Path(self.tmp) / 'child.lock'
+        script = """
+import fcntl, os, sys, time
+with open(sys.argv[1], 'w') as handle:
+    fcntl.flock(handle, fcntl.LOCK_EX)
+    if os.fork() == 0:
+        handle.write('child ready')
+        handle.flush()
+    time.sleep(6)
+"""
+        with self.assertRaises(subprocess.TimeoutExpired):
+            _run_soffice([sys.executable, '-c', script, str(lock)], timeout=1)
+        self.assertEqual(lock.read_text(), 'child ready')
+        with lock.open() as handle:
+            for attempt in range(50):
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    time.sleep(0.02)
+            else:
+                self.fail('Converter child still holds the file lock')
 
     @override_settings(DOCUMENT_PDF_ENABLED=True, DOCUMENT_PDF_BACKEND='uno')
     def test_uno_dispatch_falls_back_to_spawn(self):
@@ -399,6 +463,45 @@ class DocumentViewCoverageTests(TestCase):
     def tearDown(self):
         self.settings_override.disable()
         shutil.rmtree(self.media_root, ignore_errors=True)
+
+    def test_incomplete_copy_never_becomes_a_cache_hit(self):
+        from documents.views import _cached_serve_doc, _cached_doc_path
+        from plagenor.test_support import close_response
+
+        target = _cached_doc_path(self.req, 'QUOTE')
+        source = Path(self.media_root) / 'generated.docx'
+        source.write_bytes(b'whole document')
+
+        def interrupt(src, dst):
+            Path(dst).write_bytes(b'whole')
+            raise OSError('interrupted copy')
+
+        with patch('documents.views.shutil.copy2', side_effect=interrupt):
+            with self.assertRaises(OSError):
+                _cached_serve_doc(self.req, 'QUOTE', lambda req: source, 'quote')
+        self.assertFalse(target.exists())
+        self.assertFalse(list(target.parent.iterdir()))
+        self.assertFalse(source.exists())
+
+        source.write_bytes(b'whole document')
+        response = _cached_serve_doc(self.req, 'QUOTE', lambda req: source, 'quote')
+        self.addCleanup(close_response, response)
+        self.assertEqual(b''.join(response.streaming_content), b'whole document')
+        self.assertEqual(target.read_bytes(), b'whole document')
+
+    def test_intermediate_documents_do_not_overwrite_another_render(self):
+        from documents.generators import _save_document
+
+        def render(text):
+            doc = _OpenDocx()
+            doc.add_paragraph(text)
+            return Path(_save_document(doc, 'RECEPTION', self.req))
+
+        first = render('first render')
+        second = render('second render')
+        self.assertNotEqual(first, second)
+        self.assertIn('first render', _docx_text(first))
+        self.assertIn('second render', _docx_text(second))
 
     def test_download_permissions_guest_and_cache(self):
         from documents.views import (

@@ -198,7 +198,10 @@ class WorkflowDeliveryTests(TestCase):
                 Invoice.objects.create(request=req,invoice_number='SMTP-INV-'+billing,total_ttc=100 if billing=='OHB' else 119)
             with TemporaryDirectory() as media,override_settings(MEDIA_ROOT=media),receiving_mailbox() as (inbox,_):
                 for status in paths[channel]:
-                    with self.captureOnCommitCallbacks(execute=True):transition(req,status,self.ops)
+                    # Only the recipient acknowledges a delivered report.
+                    actor = self.owner if status == 'COMPLETED' else self.ops
+                    with self.captureOnCommitCallbacks(execute=True):
+                        transition(req, status, actor)
                 # Every message has the right reference, body and recipient; no duplicate subjects.
                 self.assertTrue(inbox)
                 self.assertEqual(len(inbox),len({(str(m['Subject']), m.get_body(preferencelist=('html',)).get_content()) for m in inbox}))
@@ -209,13 +212,14 @@ class WorkflowDeliveryTests(TestCase):
                     self.assertIn('https://plagenor.example.test/',m.get_body(preferencelist=('html',)).get_content())
                 self.assertTrue(any('Report available' in m['Subject'] for m in inbox))
                 self.assertEqual(req.history.count(),len(paths[channel]))
+                self.assertEqual(req.history.get(to_status='COMPLETED').actor_id, self.owner.pk)
 
     def test_zero_validated_budget_does_not_debit_fallback_estimate(self):
         from decimal import Decimal
         self.owner.ibtikar_declared_balance=1000;self.owner.save()
         self.req.channel='IBTIKAR';self.req.status='SENT_TO_REQUESTER'
         self.req.budget_amount=500;self.req.admin_validated_price=0;self.req.save()
-        transition(self.req,'COMPLETED',self.ops)
+        transition(self.req,'COMPLETED',self.owner)
         self.owner.refresh_from_db();self.assertEqual(self.owner.ibtikar_declared_balance,Decimal('1000'))
 
     def test_reschedule_invalid_dates_and_late_actions_are_safe(self):
