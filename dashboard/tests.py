@@ -1159,6 +1159,64 @@ class StatsViewAndExportTests(TestCase):
         stats.assert_called_once_with(self.admin, channel='IBTIKAR', wilaya='16')
         self.assertTrue(rendered.call_args.args[2]['is_admin'])
 
+    def test_failed_export_cleans_the_private_workspace(self):
+        from dashboard.views.stats import stats_export
+
+        request = RequestFactory().get('/dashboard/stats/export/')
+        request.user = self.admin
+        with patch('core.bilan.build_bilan', return_value={}), \
+             patch('documents.stats_excel.generate_bilan_excel', side_effect=OSError) as generate:
+            with self.assertRaises(OSError):
+                stats_export.__wrapped__(request)
+        self.assertFalse(Path(generate.call_args.kwargs['output_dir']).exists())
+
+    def test_simultaneous_exports_are_isolated_and_cleaned_when_closed(self):
+        from datetime import datetime
+        from io import BytesIO
+        from docx import Document
+        from openpyxl import load_workbook
+        from dashboard.views.stats import stats_export
+
+        kpis = dict.fromkeys(['total', 'completed', 'in_progress', 'rejected',
+                              'completion_rate', 'ibtikar_count', 'genoclab_count',
+                              'ibtikar_virtual_revenue', 'genoclab_revenue'], 0)
+        with tempfile.TemporaryDirectory() as folder, override_settings(
+            MEDIA_ROOT=folder, DOCUMENT_PDF_ENABLED=False,
+        ), patch('documents.generators.datetime') as word_clock, patch(
+            'documents.stats_excel.datetime'
+        ) as sheet_clock:
+            word_clock.now.return_value = sheet_clock.now.return_value = datetime(2026, 12, 22, 10)
+            for fmt in ['docx', 'xlsx']:
+                with self.subTest(fmt=fmt):
+                    pending = []
+                    for i in (1, 2):
+                        request = RequestFactory().get('/dashboard/stats/export/', {
+                            'format': fmt, 'organization': f'Export-{i}',
+                        })
+                        request.user = self.admin
+                        bilan = {'kpis': dict(kpis, total=i), 'sections': []}
+                        with patch('core.bilan.build_bilan', return_value=bilan), \
+                             patch('dashboard.views.stats.stats_for_user', return_value=bilan):
+                            pending.append(stats_export.__wrapped__(request))
+                    try:
+                        for i, response in enumerate(pending, 1):
+                            data = BytesIO(b''.join(response.streaming_content))
+                            if fmt == 'xlsx':
+                                book = load_workbook(data)
+                                self.assertEqual(book.active['B7'].value, i)
+                                book.close()
+                            else:
+                                cells = [cell.text for table in Document(data).tables
+                                         for row in table.rows for cell in row.cells]
+                                self.assertIn(f'Export-{i}', cells)
+                                self.assertNotIn(f'Export-{3-i}', cells)
+                    finally:
+                        for response in pending:
+                            close_response(response)
+                    for response in pending:
+                        self.assertFalse(Path(response.workspace.name).exists())
+                    self.assertFalse(list(Path(folder).rglob('*.' + fmt)))
+
     def test_stats_export_forbids_non_admin(self):
         from dashboard.views.stats import stats_export
 

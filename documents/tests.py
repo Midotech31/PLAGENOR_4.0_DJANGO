@@ -464,6 +464,45 @@ class DocumentViewCoverageTests(TestCase):
         self.settings_override.disable()
         shutil.rmtree(self.media_root, ignore_errors=True)
 
+    def test_incomplete_copy_never_becomes_a_cache_hit(self):
+        from documents.views import _cached_serve_doc, _cached_doc_path
+        from plagenor.test_support import close_response
+
+        target = _cached_doc_path(self.req, 'QUOTE')
+        source = Path(self.media_root) / 'generated.docx'
+        source.write_bytes(b'whole document')
+
+        def interrupt(src, dst):
+            Path(dst).write_bytes(b'whole')
+            raise OSError('interrupted copy')
+
+        with patch('documents.views.shutil.copy2', side_effect=interrupt):
+            with self.assertRaises(OSError):
+                _cached_serve_doc(self.req, 'QUOTE', lambda req: source, 'quote')
+        self.assertFalse(target.exists())
+        self.assertFalse(list(target.parent.iterdir()))
+        self.assertFalse(source.exists())
+
+        source.write_bytes(b'whole document')
+        response = _cached_serve_doc(self.req, 'QUOTE', lambda req: source, 'quote')
+        self.addCleanup(close_response, response)
+        self.assertEqual(b''.join(response.streaming_content), b'whole document')
+        self.assertEqual(target.read_bytes(), b'whole document')
+
+    def test_intermediate_documents_do_not_overwrite_another_render(self):
+        from documents.generators import _save_document
+
+        def render(text):
+            doc = _OpenDocx()
+            doc.add_paragraph(text)
+            return Path(_save_document(doc, 'RECEPTION', self.req))
+
+        first = render('first render')
+        second = render('second render')
+        self.assertNotEqual(first, second)
+        self.assertIn('first render', _docx_text(first))
+        self.assertIn('second render', _docx_text(second))
+
     def test_download_permissions_guest_and_cache(self):
         from documents.views import (
             _block_signature, _cached_serve_doc, _service_fields_signature,

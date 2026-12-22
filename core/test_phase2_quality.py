@@ -223,7 +223,12 @@ class SecurityAndTemplateHelperTests(SimpleTestCase):
         with patch.dict(os.environ, {"TOTP_ENCRYPTION_KEY": "invalid"}, clear=False):
             with self.assertRaises(ImproperlyConfigured):
                 encrypt_secret("secret")
+        with patch.dict(os.environ, {}, clear=True), override_settings(DEBUG=True):
+            development_value = encrypt_secret("development-only")
+            self.assertEqual(decrypt_secret(development_value), "development-only")
         with patch.dict(os.environ, {}, clear=True), override_settings(DEBUG=False):
+            with self.assertRaises(ImproperlyConfigured):
+                decrypt_secret(development_value)
             with self.assertRaises(ImproperlyConfigured):
                 encrypt_secret("secret")
 
