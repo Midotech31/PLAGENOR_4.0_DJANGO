@@ -42,7 +42,13 @@ for (const [language, operationsTitle] of [
     const operations = page.locator('section').filter({has:page.getByRole('heading',{name:operationsTitle,exact:true})});
     await expect(operations).toBeVisible();
     expect((await operations.boundingBox()).y).toBeGreaterThan(header.y + header.height);
+    const labels = {
+      fr: ['Stocker les échantillons', 'Planifier une série analytique', 'Planifier une étape'],
+      en: ['Store samples', 'Schedule an analytical run', 'Schedule a step'],
+      ar: ['تخزين العينات', 'جدولة سلسلة تحاليل', 'جدولة مرحلة'],
+    };
     await expect(operations.locator('a')).toHaveCount(3);
+    await expect(operations.locator('a')).toHaveText(labels[language]);
     const validationLink = page.locator('main a[href^="/ibtikar/request/"]');
     await expect(validationLink).toHaveCount(1);
     const documents = page.locator('.card').filter({has:page.locator('a[href^="/ibtikar/request/"]')});

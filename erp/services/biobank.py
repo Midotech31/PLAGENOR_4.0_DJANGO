@@ -10,14 +10,13 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from core.models import Request
 from core.ibtikar.models import IbtikarSubmission
 from core.ibtikar.schema import display_value, schema_for_service
 from erp.models import (BiologicalSample, Capability, Location, LocationClosure,
     PositionReservation, SampleEvent, StorageIncident, StoragePosition, TemperatureReading, Unit)
 from erp.permissions import is_manager, operational_scope, require, require_manager, storage_scope
 from .common import Conflict, audit, check_version, lock_tree, snapshot
-from .links import lock_request, require_request
+from .links import lock_request, require_new_operation, require_request
 from .stock import _key, _location, stock_quantity
 
 
@@ -214,8 +213,8 @@ def receive_sample(user, *, key, code, amount, unit, location, received_on, reas
         return replay.sample
     source = None
     if request:
-        request = Request.objects.select_for_update().get(pk=request.pk)
-        require_request(user, request)
+        # lock_request already loaded and locked the current row above.
+        require_new_operation(request)
         source = next((value for value in source_samples(user, request) if value['key'] == source_key), None)
         if source is None or source['fingerprint'] != source_fingerprint:
             raise Conflict(_('La ligne source a changé. Rechargez la demande avant la réception.'))

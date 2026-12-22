@@ -190,59 +190,7 @@
 
 <!-- Report delivery + receipt confirmation + rating -->
 {% if req.status == 'SENT_TO_REQUESTER' and not req.receipt_confirmed %}
-<div class="card mb-4" style="margin-top:24px; border:2px solid #bbf7d0;">
-    <div class="card-body" style="padding:24px;">
-        <div style="display:flex; align-items:center; gap:10px; margin-bottom:16px;">
-            <div style="width:44px; height:44px; border-radius:50%; background:#d1fae5; display:flex; align-items:center; justify-content:center;">
-                <svg viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2" style="width:22px;height:22px;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-            </div>
-            <div>
-                <h3 style="margin:0; color:#065f46;">{% trans "Votre rapport d'analyse est prêt" %}</h3>
-                <p class="text-muted" style="margin:2px 0 0; font-size:0.85rem;">{% trans "Téléchargez-le et confirmez la réception pour finaliser votre demande." %}</p>
-            </div>
-        </div>
-        {% if req.report_file and req.report_token %}
-        <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
-            <!-- Step 1: View report with citation clause -->
-            <a href="{% url 'report_view' req.report_token %}" target="_blank" class="btn btn-outline" style="display:inline-flex; align-items:center; gap:8px; padding:12px 20px; font-size:0.95rem;">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                {% trans "Télécharger le rapport" %}
-            </a>
-            <!-- Step 2: Confirm receipt after reading -->
-            <form method="post" action="{% url 'dashboard:requester_confirm' req.pk %}" style="display:inline;">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-primary" style="display:inline-flex; align-items:center; gap:8px; padding:12px 20px; font-size:0.95rem;">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;"><polyline points="20 6 9 17 4 12"/></svg>
-                    {% trans "Confirmer la réception" %}
-                </button>
-            </form>
-        </div>
-        {% elif req.report_file %}
-        <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
-            {# Toujours passer par report_view (clause de citation + backfill du token). #}
-            <a href="{% url 'report_view' req.report_token %}" target="_blank" class="btn btn-outline" style="display:inline-flex; align-items:center; gap:8px; padding:12px 20px;">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                {% trans "Télécharger le rapport" %}
-            </a>
-            <form method="post" action="{% url 'dashboard:requester_confirm' req.pk %}" style="display:inline;">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-primary" style="display:inline-flex; align-items:center; gap:8px; padding:12px 20px;">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;"><polyline points="20 6 9 17 4 12"/></svg>
-                    {% trans "Confirmer la réception" %}
-                </button>
-            </form>
-        </div>
-        {% else %}
-        <form method="post" action="{% url 'dashboard:requester_confirm' req.pk %}">
-            {% csrf_token %}
-            <button type="submit" class="btn btn-primary" style="display:flex; align-items:center; gap:10px; padding:14px 28px; font-size:1rem;">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:20px;height:20px;"><polyline points="20 6 9 17 4 12"/></svg>
-                {% trans "Confirmer la réception du rapport" %}
-            </button>
-        </form>
-        {% endif %}
-    </div>
-</div>
+    {% include 'includes/report_receipt.html' with confirm_url='dashboard:requester_confirm' detail_url='dashboard:requester_request_detail' %}
 {% endif %}
 
 {% if req.status == 'COMPLETED' and not req.service_rating %}

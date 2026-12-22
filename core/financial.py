@@ -171,10 +171,7 @@ def check_ibtikar_budget(amount, requester=None, request_obj=None) -> dict:
     }
 
     if result['exceeded']:
-        logger.warning(
-            "Budget IBTIKAR exceeded: requester=%s amount=%s declared=%s",
-            getattr(requester, 'id', '?'), amount_f, declared,
-        )
+        logger.warning("Budget IBTIKAR exceeded.")
 
     return result
 
@@ -184,12 +181,10 @@ def deduct_ibtikar_balance(requester, amount: Decimal, reason: str = '') -> dict
     IBTIKAR balance. Called when an IBTIKAR request reaches COMPLETED
     (report delivered + receipt confirmed).
 
-    NOT idempotent on its own: every call debits. `reason` is only
-    recorded in the log. The once-per-request guarantee lives in the
-    caller, which claims ``Request.budget_deducted`` under
-    ``SELECT … FOR UPDATE`` before calling this
-    (see core.workflow._deduct_ibtikar_on_complete). Any new caller must
-    provide its own guard.
+    Not idempotent alone. Under row locks, core.workflow checks the
+    historical budget flag and the unique settlement event before this
+    call and records actual and expected amounts in the same transaction.
+    Keep the optional reason for compatibility, out of application logs.
 
     No-op if the requester never declared a balance — log a warning so
     operators can investigate. Refuses to go negative; floors at 0.
@@ -197,10 +192,7 @@ def deduct_ibtikar_balance(requester, amount: Decimal, reason: str = '') -> dict
     from django.utils import timezone
 
     if requester is None or requester.ibtikar_declared_balance is None:
-        logger.warning(
-            "deduct_ibtikar_balance skipped: requester=%s has no declared balance (amount=%s)",
-            getattr(requester, 'id', '?'), amount,
-        )
+        logger.warning("deduct_ibtikar_balance skipped: no declared balance")
         return {'deducted': 0.0, 'remaining': None, 'skipped': True}
 
     before = Decimal(requester.ibtikar_declared_balance)
@@ -211,11 +203,7 @@ def deduct_ibtikar_balance(requester, amount: Decimal, reason: str = '') -> dict
     requester.save(update_fields=[
         'ibtikar_declared_balance', 'ibtikar_balance_declared_at',
     ])
-    logger.info(
-        "IBTIKAR deduction: requester=%s amount=%s before=%s after=%s reason=%s",
-        requester.id, amount, before, after, reason,
-    )
-    return {'deducted': amount, 'remaining': after, 'skipped': False}
+    return {'deducted': before - after, 'remaining': after, 'skipped': False}
 
 
 def approve_with_budget_override(request_obj, actor, amount: float, justification: str) -> dict:

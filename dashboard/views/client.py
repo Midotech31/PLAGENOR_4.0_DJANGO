@@ -299,75 +299,14 @@ def confirm_appointment(request, pk):
 
 @client_required
 def confirm_receipt(request, pk):
-    if request.method != 'POST':
-        return HttpResponseForbidden()
-    req = get_object_or_404(Request, pk=pk, requester=request.user, channel='GENOCLAB')
-    req.receipt_confirmed = True
-    req.receipt_confirmed_at = timezone.now()
-    req.save(update_fields=['receipt_confirmed', 'receipt_confirmed_at'])
-    # Transition SENT_TO_CLIENT → COMPLETED
-    if req.status == 'SENT_TO_CLIENT':
-        try:
-            transition(req, 'COMPLETED', request.user, notes='Réception confirmée par le client')
-        except (InvalidTransitionError, AuthorizationError, ValueError):
-            pass
-    # Notify admin + analyst that report was downloaded/confirmed
-    from accounts.models import User
-    from notifications.models import Notification
-    admins = User.objects.filter(role__in=['SUPER_ADMIN', 'PLATFORM_ADMIN'], is_active=True)
-    for admin in admins:
-        Notification.objects.create(
-            user=admin,
-            message=f"{req.display_id}: Rapport téléchargé et réception confirmée par le client.",
-            request=req,
-            notification_type='WORKFLOW',
-        )
-    if req.assigned_to:
-        Notification.objects.create(
-            user=req.assigned_to.user,
-            message=f"{req.display_id}: Rapport téléchargé et réception confirmée par le client.",
-            request=req,
-            notification_type='WORKFLOW',
-        )
-    messages.success(request, f"Réception confirmée pour {req.display_id}.")
-    return redirect_to_detail(request, req, 'dashboard:client')
+    from .report import confirm_report_receipt
+    return confirm_report_receipt(request, pk, 'GENOCLAB')
 
 
 @client_required
 def suggest_alternative_date(request, pk):
-    if request.method != 'POST':
-        return HttpResponseForbidden()
-    req = get_object_or_404(Request, pk=pk, requester=request.user, channel='GENOCLAB')
-    alt_date = request.POST.get('alt_date', '')
-    alt_note = request.POST.get('alt_note', '')
-    if alt_date:
-        from datetime import datetime as dt
-        from core.models import RequestComment
-        try:
-            parsed_date = dt.strptime(alt_date, '%Y-%m-%d').date()
-        except ValueError:
-            messages.error(request, "Date invalide.")
-            return redirect_to_detail(request, req, 'dashboard:client')
-        # Store the alternative date on the request
-        req.alt_date_proposed = parsed_date
-        req.alt_date_note = alt_note
-        req.save(update_fields=['alt_date_proposed', 'alt_date_note'])
-        # Also log as comment for audit trail
-        RequestComment.objects.create(
-            request=req, author=request.user,
-            text=f"Date alternative proposée: {alt_date}. {alt_note}".strip(),
-            step=req.status
-        )
-        # Notify the assigned analyst
-        if req.assigned_to:
-            Notification.objects.create(
-                user=req.assigned_to.user,
-                message=f"{req.display_id}: Date alternative proposée — {parsed_date.strftime('%d/%m/%Y')}",
-                request=req,
-                notification_type='WORKFLOW',
-            )
-        messages.success(request, f"Date alternative proposée: {parsed_date.strftime('%d/%m/%Y')}")
-    return redirect_to_detail(request, req, 'dashboard:client')
+    from dashboard.appointments import propose_alternative
+    return propose_alternative(request, pk, 'GENOCLAB')
 
 
 @client_required

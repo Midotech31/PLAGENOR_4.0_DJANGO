@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare
 from django.utils.translation import gettext as _
 
 from core.ibtikar.models import IbtikarAttachment, IbtikarRevision, IbtikarSubmission
@@ -15,6 +16,32 @@ from core.models import Request, RequestHistory
 
 
 EDITABLE = {'DRAFT', 'SUBMITTED', 'VALIDATION_PEDAGOGIQUE'}
+ADMIN_ROLES = {'SUPER_ADMIN', 'PLATFORM_ADMIN'}
+
+
+def _guest_authorized(req, token):
+    return bool(req.submitted_as_guest and req.guest_token and token and
+                constant_time_compare(str(req.guest_token), str(token)))
+
+
+def can_edit_submission(req, actor, guest_token=None):
+    if req.channel != 'IBTIKAR' or req.archived or req.status not in EDITABLE:
+        return False
+    if guest_token is not None:
+        return req.status in ('DRAFT', 'SUBMITTED') and _guest_authorized(req, guest_token)
+    if not actor or not actor.is_active or not actor.pk:
+        return False
+    return actor.role in ADMIN_ROLES or (
+        req.requester_id == actor.pk and req.status in ('DRAFT', 'SUBMITTED'))
+
+
+def can_edit_staff(req, actor):
+    if (req.channel != 'IBTIKAR' or req.archived
+            or req.status in ('COMPLETED', 'CLOSED', 'ARCHIVED', 'REJECTED')):
+        return False
+    return bool(actor and actor.is_active and actor.pk and (
+        actor.role in ADMIN_ROLES or
+        actor.role == 'MEMBER' and req.assigned_to_id and req.assigned_to.user_id == actor.pk))
 
 
 def serializable(value):
@@ -32,7 +59,8 @@ def snapshot(submission):
 
 
 def save_submission(*, service, schema, applicant, parameters, samples, files,
-                    actor=None, req=None, revision=0, draft=False, legacy_data=None):
+                    actor=None, req=None, revision=0, draft=False, legacy_data=None, guest_token=None,
+                    original_inputs=None):
     from core.pricing import resolve_cost
     from core.service_eligibility import validate_service
     validate_service(service, 'IBTIKAR')
@@ -44,8 +72,10 @@ def save_submission(*, service, schema, applicant, parameters, samples, files,
             current = None
             if req:
                 req = Request.objects.select_for_update().get(pk=req.pk)
-                if req.status not in EDITABLE:
+                if req.service_id != service.pk or not can_edit_submission(req, actor, guest_token):
                     raise ValidationError(_('Cette demande n’est plus modifiable à ce stade.'))
+                if draft and req.status != 'DRAFT':
+                    raise ValidationError(_('Une demande déjà soumise doit être enregistrée comme révision, pas comme brouillon.'))
                 current = IbtikarSubmission.objects.select_for_update().filter(request=req).first()
                 if (current.revision if current else 0) != revision:
                     raise ValidationError(_('La demande a été modifiée ailleurs. Rechargez-la avant de sauvegarder.'))
@@ -54,7 +84,8 @@ def save_submission(*, service, schema, applicant, parameters, samples, files,
                                     {**data['parameters'], '_ibtikar_schema': schema['version']}, ibtikar_schema=schema) if not draft else {
                 'status': 'draft', 'total': None, 'source': 'draft', 'reasons': [], 'currency': 'DZD', 'breakdown': []}
             estimate = serializable(estimate)
-            balance = Decimal(str(applicant.get('declared_balance') or 0))
+            balance = Request._meta.get_field('declared_ibtikar_balance').clean(
+                str(applicant.get('declared_balance') or 0), req)
             if not balance.is_finite() or balance < 0 or balance > Decimal(str(settings.IBTIKAR_BUDGET_CAP)):
                 raise ValidationError(_('Le solde déclaré est hors des limites autorisées.'))
             if estimate.get('total') is not None and Decimal(str(estimate['total'])) > balance and not draft:
@@ -122,8 +153,11 @@ def save_submission(*, service, schema, applicant, parameters, samples, files,
                 attachment.file.save(upload.name, upload, save=False)
                 created_files.append((attachment.file.storage, attachment.file.name))
                 attachment.save()
+            evidence = snapshot(submission)
+            if original_inputs:
+                evidence['original_inputs'] = original_inputs
             IbtikarRevision.objects.create(submission=submission, revision=submission.revision,
-                data=snapshot(submission), actor=actor, reason='Brouillon' if draft else 'Soumission validée par le demandeur')
+                data=evidence, actor=actor, reason='Brouillon' if draft else 'Soumission validée par le demandeur')
             return submission
     except Exception:
         for storage, name in created_files:
@@ -136,38 +170,30 @@ def save_staff(submission_id, values, actor, revision):
     request_id = IbtikarSubmission.objects.values_list('request_id', flat=True).get(pk=submission_id)
     req = Request.objects.select_for_update().get(pk=request_id)
     current = IbtikarSubmission.objects.select_for_update().get(pk=submission_id)
-    if req.status in ('COMPLETED', 'CLOSED', 'ARCHIVED', 'REJECTED'):
-        raise ValidationError(_('Un dossier clôturé ne peut plus être modifié.'))
+    if not can_edit_staff(req, actor):
+        raise ValidationError(_('Modification réservée au personnel habilité.'))
     if current.revision != revision:
         raise ValidationError(_('Une autre modification a été enregistrée. Rechargez cette page.'))
-    roles = {'SUPER_ADMIN', 'PLATFORM_ADMIN'}
-    if actor.role not in roles and not (actor.role == 'MEMBER' and current.request.assigned_to_id
-                                      and current.request.assigned_to.user_id == actor.pk):
-        raise ValidationError(_('Modification réservée au personnel habilité.'))
     values = {**current.staff, **serializable(values)}
-    if actor.role not in roles:
+    if actor.role not in ADMIN_ROLES:
         for key in ('validated_price', 'price_justification', 'administrative_validation', 'head_visa', 'director_visa'):
             if values.get(key) not in (None, '', current.staff.get(key)):
                 raise ValidationError(_('Cette validation relève de l’administration.'))
             values[key] = current.staff.get(key)
     validated = values.get('validated_price')
-    if actor.role in roles and validated is not None:
-        if len((values.get('price_justification') or '').strip()) < 10:
-            raise ValidationError(_('Justifiez la validation tarifaire (au moins 10 caractères).'))
-        price = Decimal(str(validated))
-        if not price.is_finite() or price < 0:
+    old_price = current.staff.get('validated_price')
+    if actor.role in ADMIN_ROLES and validated is not None:
+        field = Request._meta.get_field('admin_validated_price')
+        price = field.clean(str(validated), req)
+        if price < 0:
             raise ValidationError(_('Montant validé invalide.'))
-        balance = Decimal(str(current.applicant.get('declared_balance') or 0))
-        if price > balance:
-            raise ValidationError(_('Le prix validé dépasse le solde déclaré ; demander une mise à jour au demandeur.'))
-        current.estimate = {**current.estimate, 'status': 'validated', 'total': str(price),
-                            'validated_by': actor.pk, 'validated_at': timezone.now().isoformat(),
-                            'justification': values['price_justification']}
-        req.admin_validated_price = price
-        req.budget_amount = price
-        req.pricing = current.estimate
-        req.save(update_fields=['admin_validated_price', 'budget_amount', 'pricing', 'updated_at'])
-    if actor.role in roles and validated is None and current.staff.get('validated_price') is not None:
+        # Reposting the full form is not a second approval of the same tariff.
+        if (old_price is not None and price == field.to_python(str(old_price))
+                and values.get('price_justification') == current.staff.get('price_justification')):
+            values['validated_price'] = old_price
+        else:
+            _validate_price(req, current, values, actor, price)
+    if actor.role in ADMIN_ROLES and validated is None and old_price is not None:
         raise ValidationError(_('Un tarif validé ne peut pas être effacé sans une révision de la demande.'))
     current.staff = {**values, 'operator_id': actor.pk, 'operator_name': actor.get_full_name() or actor.username,
                      'updated_at': timezone.now().isoformat()}
@@ -179,15 +205,30 @@ def save_staff(submission_id, values, actor, revision):
     return current
 
 
+def _validate_price(req, current, values, actor, price):
+    if len((values.get('price_justification') or '').strip()) < 10:
+        raise ValidationError(_('Justifiez la validation tarifaire (au moins 10 caractères).'))
+    balance = Decimal(str(current.applicant.get('declared_balance') or 0))
+    if price > balance:
+        raise ValidationError(_('Le prix validé dépasse le solde déclaré ; demander une mise à jour au demandeur.'))
+    current.estimate = {**current.estimate, 'status': 'validated', 'total': str(price),
+                        'validated_by': actor.pk, 'validated_at': timezone.now().isoformat(),
+                        'justification': values['price_justification']}
+    req.admin_validated_price = price
+    req.budget_amount = price
+    req.pricing = current.estimate
+    req.save(update_fields=['admin_validated_price', 'budget_amount', 'pricing', 'updated_at'])
+
+
 @transaction.atomic
 def record_code(req, code, actor=None, *, guest_token=None):
     req = Request.objects.select_for_update().get(pk=req.pk)
-    from django.utils.crypto import constant_time_compare
     if req.channel != 'IBTIKAR':
         raise ValidationError(_('Demande invitée IBTIKAR requise.'))
+    if req.archived:
+        raise ValidationError(_('Un dossier clôturé ne peut plus être modifié.'))
     if actor is None:
-        if (not req.submitted_as_guest or not req.guest_token or not guest_token
-                or not constant_time_compare(str(req.guest_token), str(guest_token))):
+        if not _guest_authorized(req, guest_token):
             raise ValidationError(_('Autorisation de suivi invalide.'))
     elif not actor.is_active or req.requester_id != actor.pk:
         raise ValidationError(_('Cette demande ne vous appartient pas.'))

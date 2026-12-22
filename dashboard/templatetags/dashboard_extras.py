@@ -4,12 +4,29 @@ from django import template
 
 register = template.Library()
 
+# Only published presentation assets have reviewed derivatives.
+_RETOUCHED = {
+    f'images/equipment/{stem}.jpg': stem for stem in (
+        'genetic-analyzer-3500', 'lyophilisateur', 'maldi-biotyper', 'mermade-4',
+        'miseq', 'sanger-3500', 'scandrop-2', 'thermocycleur',
+    )
+}
+
+
 @register.simple_tag
 def service_presentation(service):
     """Public equipment copy, independent of administrator-managed prices."""
     from core.registry import get_service_def
     definition = get_service_def(service.code) or {}
-    return definition.get('presentation', {})
+    presentation = dict(definition.get('presentation', {}))
+    stem = _RETOUCHED.get(presentation.get('photo_static'))
+    if stem:
+        width, height = (1490, 1117) if stem == 'genetic-analyzer-3500' else (2048, 1536)
+        presentation.update(photo_small=f'images/retouched/{stem}-960.webp',
+                            photo_large=f'images/retouched/{stem}.webp',
+                            width=width, height=height)
+    return presentation
+
 
 @register.filter
 def get_item(dictionary, key):

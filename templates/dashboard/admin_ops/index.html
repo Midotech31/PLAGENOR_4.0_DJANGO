@@ -210,7 +210,8 @@
                                 <option value="">— {% trans "Assigner à" %} —</option>
                                 {% include 'dashboard/admin_ops/assignment_options.html' with assignment_candidates=req.assignment_candidates %}
                             </select>
-                            <button type="submit" class="btn btn-sm btn-primary">{% trans "Assigner" %}</button>
+                            <button type="submit" class="btn btn-sm btn-primary" {% if not req.has_eligible_candidates %}disabled{% endif %}>{% trans "Assigner" %}</button>
+                            {% if not req.has_eligible_candidates %}<span class="text-muted">{% trans "Aucun analyste éligible pour le moment." %}</span>{% endif %}
                         </form>
                         {% if req.requester and req.requester.email %}
                         <a href="mailto:{{ req.requester.email }}?subject=PLAGENOR%20{{ req.display_id }}%20-%20{{ req.title|urlencode }}" class="btn btn-sm btn-outline" style="margin-inline-start:4px;" title="{% trans 'Contacter par email' %}">
@@ -581,7 +582,8 @@
                             <option value="">— {% trans "Assigner à" %} —</option>
                             {% include 'dashboard/admin_ops/assignment_options.html' with assignment_candidates=req.assignment_candidates %}
                         </select>
-                        <button type="submit" class="btn btn-sm btn-primary">{% trans "Assigner" %}</button>
+                        <button type="submit" class="btn btn-sm btn-primary" {% if not req.has_eligible_candidates %}disabled{% endif %}>{% trans "Assigner" %}</button>
+                        {% if not req.has_eligible_candidates %}<span class="text-muted">{% trans "Aucun analyste éligible pour le moment." %}</span>{% endif %}
                     </form>
                 </div>
                 {% empty %}

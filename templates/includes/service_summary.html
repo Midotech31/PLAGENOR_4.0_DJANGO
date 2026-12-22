@@ -1,0 +1,20 @@
+{% load i18n dashboard_extras %}
+{% service_presentation service as presentation %}
+<div class="service-summary{% if presentation.photo_static %} service-summary--photo{% endif %}">
+    <div>
+        <div class="service-summary-meta">
+            <bdi dir="ltr" class="service-code">{{ service.code }}</bdi>
+            {% if service.channel_availability == 'BOTH' or service.channel_availability == 'IBTIKAR' %}
+            <span class="badge-status" dir="ltr">{% trans "IBTIKAR" %}</span>
+            {% endif %}
+            {% if service.channel_availability == 'BOTH' or service.channel_availability == 'GENOCLAB' %}
+            <span class="badge-status service-summary-commercial" dir="ltr">{% trans "GENOCLAB" %}</span>
+            {% endif %}
+        </div>
+        <h1>{{ service.name }}</h1>
+        <p>{% if full %}{{ service.description }}{% else %}{{ service.description|truncatewords:40 }}{% endif %}</p>
+    </div>
+    {% if presentation.photo_static %}{% include "includes/service_equipment.html" with detail=True %}{% endif %}
+</div>
+{% include 'includes/service_access_options.html' %}
+{% include "includes/service_equipment_details.html" %}

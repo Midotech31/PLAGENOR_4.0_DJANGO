@@ -6,35 +6,19 @@
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/service-access.css' %}">{% endblock %}
 
 {% block content %}
-<section class="section" style="max-width:900px; margin:40px auto; padding:0 32px;">
+<section class="service-page">
     <div style="margin-bottom:24px;">
-        <a href="{% url 'services' %}" class="text-muted" style="font-size:0.85rem;">&larr; {% trans "Retour aux services" %}</a>
+        <a href="{% url 'services' %}" class="text-muted" style="font-size:0.85rem;">{% trans "Retour aux services" %}</a>
     </div>
 
-    {% include "includes/service_equipment.html" with detail=True %}
-    <div style="text-align:center; margin-bottom:32px;">
-        <div class="service-code" style="font-size:0.85rem; color:var(--indigo-600, #4F46E5); font-weight:600; margin-bottom:8px;">{{ service.code }}</div>
-        <h1 class="section-title" style="margin-bottom:8px;">{{ service.name }}</h1>
-        <p class="text-muted" style="max-width:600px; margin:0 auto;">{{ service.description }}</p>
-        {% if service.channel_availability == 'BOTH' %}
-        <div style="margin-top:12px; display:flex; gap:8px; justify-content:center;">
-            <span class="badge-status" style="background:#e0e7ff; color:#4338ca;">{% trans "IBTIKAR" %}</span>
-            <span class="badge-status" style="background:#ccfbf1; color:#0d9488;">{% trans "GENOCLAB" %}</span>
-        </div>
-        {% elif service.channel_availability == 'IBTIKAR' %}
-        <div style="margin-top:12px;"><span class="badge-status" style="background:#e0e7ff; color:#4338ca;">{% trans "IBTIKAR" %}</span></div>
-        {% else %}
-        <div style="margin-top:12px;"><span class="badge-status" style="background:#ccfbf1; color:#0d9488;">{% trans "GENOCLAB" %}</span></div>
-        {% endif %}
-    </div>
+    {% include "includes/service_summary.html" with full=True %}
 
-    {% include "includes/service_equipment_details.html" %}
-
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-bottom:32px;">
+    <div class="service-facts">
+        {% if estimates_visible and service.ibtikar_price or estimates_visible and service.genoclab_price %}
         <!-- Pricing -->
         <div class="card">
             <div class="card-body" style="padding:20px;">
-                <h4 style="font-size:0.9rem; color:var(--text-secondary); margin-bottom:12px;">{% trans "Tarification" %}</h4>
+                <h2 style="font-size:0.9rem; color:var(--text-secondary); margin-bottom:12px;">{% trans "Tarification" %}</h2>
                 {% if estimates_visible and service.ibtikar_price %}
                 <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
                     <span class="text-muted text-sm">{% trans "IBTIKAR" %}</span>
@@ -50,10 +34,11 @@
             </div>
         </div>
 
+        {% endif %}
         <!-- Turnaround -->
         <div class="card">
             <div class="card-body" style="padding:20px;">
-                <h4 style="font-size:0.9rem; color:var(--text-secondary); margin-bottom:12px;">{% trans "Délai de traitement" %}</h4>
+                <h2 style="font-size:0.9rem; color:var(--text-secondary); margin-bottom:12px;">{% trans "Délai de traitement" %}</h2>
                 <div style="font-size:1.4rem; font-weight:700; color:var(--primary, #4F46E5);">
                     {{ service.turnaround_days }} {% trans "jours" %}
                 </div>
@@ -66,7 +51,7 @@
     {% if yaml_def.compliance or yaml_def.requirements %}
     <div class="card" style="margin-bottom:20px;">
         <div class="card-body" style="padding:20px;">
-            <h4 style="font-size:0.95rem; margin-bottom:12px;">{% trans "Exigences & conformité" %}</h4>
+            <h2 style="font-size:0.95rem; margin-bottom:12px;">{% trans "Exigences & conformité" %}</h2>
             {% if yaml_def.requirements %}
             <ul style="padding-inline-start:20px; font-size:0.85rem; color:var(--text-secondary);">
                 {% for req in yaml_def.requirements|catalogue_items %}
@@ -86,14 +71,13 @@
 
     {% if yaml_def.deliverables %}
     <div class="card" style="margin-bottom:20px;"><div class="card-body" style="padding:20px;">
-        <h4>{% trans "Livrables" %}</h4>
+        <h2>{% trans "Livrables" %}</h2>
         <ul class="text-muted text-sm" style="padding-inline-start:20px;">
             {% for item in yaml_def.deliverables|catalogue_items %}<li>{{ item }}</li>{% endfor %}
         </ul>
     </div></div>
     {% endif %}
 
-    {% include 'includes/service_access_options.html' %}
 
 </section>
 {% endblock %}

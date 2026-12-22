@@ -11,10 +11,10 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from erp.models import (ActivityDependency, ActivitySchedule, AnalysisRun, AvailabilityBlock,
-    BiologicalSample, LocationClosure, PlanningResource, RunAllocation, WorkItem)
+    BiologicalSample, LocationClosure, PlanningResource, RunAllocation, StockContainer, WorkItem)
 from erp.permissions import is_manager, is_team, require_manager
 from .common import Conflict, assign, audit, check_version, lock_tree, snapshot
-from .links import request_scope
+from .links import accepts_new_operations, request_scope, require_new_operation
 from .work import _member, _notify, create_work, require_work, work_scope
 
 
@@ -88,7 +88,6 @@ def save_schedule(user, work_id, *, expected, starts_at, ends_at, resources=(), 
     work = WorkItem.objects.select_for_update(no_key=True).get(pk=work_id)
     check_version(work, expected)
     _editable(work)
-    lock_tree('planning')
     interval(starts_at, ends_at)
     schedule = ActivitySchedule.objects.filter(work=work).first()
     if schedule and not reason.strip():
@@ -102,13 +101,13 @@ def save_schedule(user, work_id, *, expected, starts_at, ends_at, resources=(), 
         request = run.request
     if request is not None:
         from core.models import Request
-        request = Request.objects.get(pk=request.pk)
-        if request.archived or request.status in ('REJECTED', 'ARCHIVED'):
-            raise ValidationError(_('La demande liée est rejetée ou archivée.'))
+        request = Request.objects.select_for_update().get(pk=request.pk)
+        require_new_operation(request)
         # require_manager above grants the caller access to every request;
         # the assignee still needs their own explicit processing permission.
         if work.assignee_id and not request_scope(work.assignee, write=True).filter(pk=request.pk).exists():
             raise ValidationError(_('Le membre doit déjà être autorisé à traiter cette demande.'))
+    lock_tree('planning')
     ids = [resource.pk for resource in resources]
     failures = conflicts(work, starts_at, ends_at, ids)
     if failures:
@@ -202,18 +201,22 @@ def set_dependencies(user, work_id, *, expected, prerequisites, reason):
 def _run_checks(schedule, at):
     run = schedule.run
     failures = []
-    if run.status == 'CANCELLED' or run.request.archived or run.request.status in ('REJECTED', 'ARCHIVED'):
+    if run.status == 'CANCELLED' or not accepts_new_operations(run.request):
         return [_('La série ou sa demande est annulée, rejetée ou archivée.')]
     if run.status == 'COMPLETED':
         return [_('Les consommations de cette série sont déjà confirmées.')]
-    from .stock import is_usable
-    for requirement in run.requirements.select_related('article', 'unit'):
-        allocated = Decimal(0)
-        for allocation in RunAllocation.objects.filter(requirement=requirement).select_related('reservation__container__lot'):
-            reservation = allocation.reservation
-            container = reservation.container
-            if is_usable(container) and (container.use_by is None or container.use_by >= timezone.localtime(at).date()):
-                allocated += min(reservation.remaining, container.quantity)
+    from .stock import usable_filter
+    # A lot, opened container or storage ancestor can become unavailable.
+    # Filter for the scheduled end (or now, if later) in one bounded query.
+    usable = StockContainer.objects.filter(usable_filter(timezone.localdate(at)))
+    allocations = RunAllocation.objects.filter(
+        requirement__run=run, reservation__container__in=usable,
+    ).values_list('requirement_id', 'reservation__remaining', 'reservation__container__quantity')
+    reserved = {}
+    for requirement_id, remaining, physical in allocations:
+        reserved[requirement_id] = reserved.get(requirement_id, Decimal(0)) + min(remaining, physical)
+    for requirement in run.requirements.all():
+        allocated = reserved.get(requirement.pk, Decimal(0))
         if allocated < requirement.quantity:
             failures.append(_('Les réservations utilisables ne couvrent pas toutes les quantités prévues pour la série.'))
             break
@@ -244,7 +247,7 @@ def readiness(user, work, *, include_confirmation=True):
     if work.prerequisites.exclude(prerequisite__status='APPROVED').exists():
         failures.append(_('Un prérequis n’est pas encore validé.'))
     failures += conflicts(work, schedule.starts_at, schedule.ends_at, schedule.resources.values_list('pk', flat=True))
-    if schedule.request_id and (schedule.request.archived or schedule.request.status in ('REJECTED', 'ARCHIVED')):
+    if schedule.request_id and (not accepts_new_operations(schedule.request)):
         failures.append(_('La demande liée est rejetée ou archivée.'))
     if schedule.run_id:
         failures += _run_checks(schedule, max(timezone.now(), schedule.ends_at))

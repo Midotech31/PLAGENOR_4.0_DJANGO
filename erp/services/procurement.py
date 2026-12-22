@@ -11,13 +11,14 @@ from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from erp.models import (AnalysisRun, Article, CdcDossier, CdcItem, CdcLot, ForecastObservation, LocationClosure,
+from erp.models import (Article, CdcDossier, CdcItem, CdcLot, ForecastObservation, LocationClosure,
     ProcurementCdcItemLink, ProcurementLine, ProcurementPlan, ProcurementRequirementLink, ProcurementRevision, PurchaseOrder,
     PurchaseOrderLine, PurchaseReceiptLink, RunAllocation, RunRequirement, StockContainer, StockEntry, StockReceipt, WorkItem)
 from erp.permissions import Capability, permitted, require_manager
 from .catalog import convert_quantity
 from .common import Conflict, audit, check_version, lock_tree, snapshot
 from .forecast_engine import ZERO, decimal_text, forecast_months, month_after, project_supply
+from .links import require_new_operation
 from .stock import receive_stock, stock_quantity, usable_filter
 from .work import _transition, create_work, require_work, work_allowed, work_scope
 
@@ -413,14 +414,15 @@ def link_run_shortages(user,run_id,plan_id,*,expected_run,reason):
     require_manager(user)
     if not reason.strip():
         raise ValidationError(_('Justifiez le transfert des manques vers l’approvisionnement.'))
-    run=AnalysisRun.objects.select_for_update().select_related('request').get(pk=run_id)
+    from .consumption import lock_run, reservation_proposal
+    run = lock_run(user, run_id)
     check_version(run,expected_run)
+    require_new_operation(run.request)
     if not run.committed or run.status not in ('PLANNED','RESERVED'):
         raise ValidationError(_('Seule une activité engagée et encore planifiée peut créer un besoin d’approvisionnement.'))
     plan=_plan(user,plan_id,edit=True)
     if not plan.starts_on<=run.planned_on<=plan.ends_on:
         raise ValidationError(_('La date de l’activité doit appartenir à la période du plan sélectionné.'))
-    from .consumption import reservation_proposal
     shortages=reservation_proposal(user,run)['shortages']
     if not shortages:
         raise ValidationError(_('Le stock disponible couvre déjà tous les besoins de cette activité.'))

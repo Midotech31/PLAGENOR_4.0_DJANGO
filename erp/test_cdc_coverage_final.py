@@ -395,7 +395,10 @@ class CdcFinalCoverageTests(OperationFixtures, TestCase):
             )
 
     def test_run_procurement_form_view_procurement_guards_and_safety(self):
-        run = Mock(version=3, planned_on=timezone.localdate(), pk=uuid.uuid4(), code='RUN-FINAL')
+        from core.models import Request
+        active_request = Request.objects.create(display_id='RUN-ACTIVE', status='ASSIGNED', channel='IBTIKAR')
+        run = Mock(version=3, planned_on=timezone.localdate(), pk=uuid.uuid4(), code='RUN-FINAL',
+                   request=active_request)
         form = RunProcurementForm(user=self.ops, run=run)
         self.assertEqual(form.fields['expected_version'].initial, 3)
 
@@ -475,7 +478,7 @@ class CdcFinalCoverageTests(OperationFixtures, TestCase):
 
         requirement = Mock(pk=uuid.uuid4(), article=self.article, unit=self.unit)
         mocked_run = Mock(
-            committed=True,
+            request=active_request, committed=True,
             status='PLANNED',
             planned_on=timezone.localdate(),
             version=1,
@@ -490,10 +493,7 @@ class CdcFinalCoverageTests(OperationFixtures, TestCase):
         previous.line.plan.work.status = WorkItem.Status.IN_PROGRESS
         relation_query = Mock()
         relation_query.select_related.return_value.exclude.return_value.first.return_value = previous
-        run_query = Mock()
-        run_query.select_related.return_value.get.return_value = mocked_run
-
-        with patch('erp.services.procurement.AnalysisRun.objects.select_for_update', return_value=run_query), \
+        with patch('erp.services.consumption.lock_run', return_value=mocked_run), \
              patch('erp.services.procurement.check_version'), \
              patch('erp.services.procurement._plan', return_value=mocked_plan), \
              patch('erp.services.consumption.reservation_proposal', return_value={

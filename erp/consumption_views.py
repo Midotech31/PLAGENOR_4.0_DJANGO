@@ -15,7 +15,7 @@ from .models import AnalysisRun, ConsumptionProfile, ConsumptionRule, RunAllocat
 from .permissions import is_manager, is_team, require_manager
 from .services.consumption import (cancel_run, confirm_run, create_run, reservation_proposal,
     reserve_run, run_scope, save_profile, save_rule)
-from .services.links import request_scope, require_request
+from .services.links import accepts_new_operations, new_operation_scope, require_request
 from .views import add_validation
 
 
@@ -40,8 +40,7 @@ def run_list(request):
 @login_required
 @require_http_methods(['GET', 'POST'])
 def run_create(request, request_id):
-    req = get_object_or_404(request_scope(request.user, write=True), pk=request_id)
-    require_request(request.user, req)
+    req = get_object_or_404(new_operation_scope(request.user), pk=request_id)
     form = forms.RunCreateForm(request.POST or None, user=request.user, request=req)
     if request.method == 'POST' and form.is_valid():
         try:
@@ -53,15 +52,34 @@ def run_create(request, request_id):
     return _form(request, form, _('Planifier une série analytique'), reverse('erp:run-list'), req.display_id)
 
 
+def _operation_run(user, pk, *, cancel=False):
+    run = get_object_or_404(run_scope(user), pk=pk)
+    try:
+        require_request(user, run.request)
+    except ValidationError as exc:
+        # Rejected/archived requests are handled by close_request_resources.
+        raise Http404 from exc
+    if not cancel and not accepts_new_operations(run.request):
+        raise Http404
+    return run
+
+
 @login_required
 @require_GET
 def run_detail(request, pk):
     run = get_object_or_404(run_scope(request.user), pk=pk)
-    writable = request_scope(request.user, write=True).filter(pk=run.request_id).exists() and run.request.status not in ('REJECTED', 'ARCHIVED') and not run.request.archived
-    proposal = reservation_proposal(request.user, run) if writable and run.status in ('PLANNED', 'RESERVED') else None
+    try:
+        require_request(request.user, run.request)
+    except (PermissionDenied, ValidationError):
+        can_cancel = False
+    else:
+        can_cancel = run.status in ('PLANNED', 'RESERVED')
+    editable = can_cancel and accepts_new_operations(run.request)
+    proposal = reservation_proposal(request.user, run) if editable else None
     requirements = run.requirements.select_related('article', 'unit')
     actual = {row['requirement_id']: row['total'] for row in run.consumptions.values('requirement_id').annotate(total=Sum('quantity'))}
-    return render(request, 'erp/run_detail.html', {'run': run, 'proposal': proposal, 'editable': writable and run.status in ('PLANNED', 'RESERVED'),
+    return render(request, 'erp/run_detail.html', {'run': run, 'proposal': proposal, 'editable': editable,
+        'can_cancel': can_cancel,
         'manager': is_manager(request.user),
         'requirements': [{'row': row, 'actual': actual.get(row.pk)} for row in requirements],
         'allocations': RunAllocation.objects.filter(requirement__run=run).select_related('reservation__container', 'requirement__unit'),
@@ -71,7 +89,8 @@ def run_detail(request, pk):
 @login_required
 @require_http_methods(['GET','POST'])
 def run_procurement(request,pk):
-    require_manager(request.user);run=get_object_or_404(run_scope(request.user),pk=pk)
+    require_manager(request.user)
+    run = _operation_run(request.user, pk)
     form=forms.RunProcurementForm(request.POST or None,user=request.user,run=run)
     if request.method=='POST' and form.is_valid():
         from .services.procurement import link_run_shortages
@@ -84,8 +103,7 @@ def run_procurement(request,pk):
 @login_required
 @require_http_methods(['GET', 'POST'])
 def run_operation(request, pk, operation):
-    run = get_object_or_404(run_scope(request.user), pk=pk)
-    require_request(request.user, run.request)
+    run = _operation_run(request.user, pk, cancel=operation == 'cancel')
     initial = {'expected_version': run.version}
     if operation == 'reserve':
         for name in ('requirement', 'container', 'amount'):

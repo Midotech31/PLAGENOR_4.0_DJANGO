@@ -13,7 +13,7 @@
     <div class="ibk-actions">
         <a class="btn btn-outline" href="{{ operations_url }}">{% trans "Suivi opérationnel" %}</a>
         {% if can_edit %}<a class="btn btn-primary" href="{{ edit_url }}">{% trans "Modifier le formulaire" %}</a>{% endif %}
-        <a class="btn btn-outline" href="{{ document_url }}">{% trans "Télécharger la fiche IBTIKAR" %}</a>
+        {% if can_download %}<a class="btn btn-outline" href="{{ document_url }}">{% trans "Télécharger la fiche IBTIKAR" %}</a>{% endif %}
         {% if can_staff and submission %}<a class="btn btn-outline" href="{% url 'ibtikar:staff' req.pk %}">{% trans "Cadre réservé à PLAGENOR" %}</a>{% endif %}
     </div>
     {% if can_code %}

@@ -15,7 +15,10 @@ for (const lang of ['fr', 'en', 'ar']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     for (const photo of await page.locator('.service-equipment img').all()) {
       await photo.scrollIntoViewIfNeeded();
+      await expect(photo).toHaveAttribute('alt', /\S/);
       await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+      expect(await photo.evaluate(img => img.currentSrc)).toMatch(/\/static\/images\/retouched\/.*\.webp$/);
+      expect(await photo.evaluate(img => getComputedStyle(img).objectFit)).toBe('contain');
       expect(await photo.getAttribute('src')).toMatch(/\/static\/images\/equipment\//);
     }
     const card = page.locator('.service-card--equipment').filter({
@@ -26,6 +29,10 @@ for (const lang of ['fr', 'en', 'ar']) {
     await card.locator('a').first().click();
     await expect(page.locator('.equipment-overview')).toBeVisible();
     await expect(page.locator('.service-equipment--detail')).toBeVisible();
+    const login = page.locator('[data-entry-action=login]');
+    await expect(page.locator('h1')).toBeInViewport();
+    await expect(login).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`equipment-${lang}.png`), fullPage: true });
     await page.locator('.service-equipment img').evaluate(img => img.dispatchEvent(new Event('error')));
     await expect(page.locator('.service-equipment-placeholder')).toBeVisible();

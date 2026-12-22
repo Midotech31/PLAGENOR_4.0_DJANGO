@@ -1,55 +1,132 @@
 import logging
+from functools import wraps
+
+from botocore.exceptions import BotoCoreError, ClientError
+from django.contrib import messages
 from django.core.exceptions import ValidationError
 from core.media_paths import canonical_media_path, validate_storage_path
 
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.http import (
     FileResponse, Http404, HttpResponse, HttpResponseForbidden, JsonResponse,
 )
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.cache import add_never_cache_headers
+from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST
 
+from core.exceptions import PlagenorError
 from core.models import Request
 from core.ratelimit import rate_limit
-from dashboard.utils import safe_int
+from dashboard.utils import redirect_to_detail, safe_int
 
 logger = logging.getLogger('plagenor.reports')
 
 
-# Internal staff (analyst / admins / finance) are never subject to the
-# citation clause nor the rating step — they consult and download reports
-# from the history at any time. The gate only concerns the academic
-# requester. Clients (GENOCLAB) are already exempt by channel.
-_STAFF_ROLES = {'MEMBER', 'SUPER_ADMIN', 'PLATFORM_ADMIN', 'FINANCE'}
+_SENT = {'IBTIKAR': 'SENT_TO_REQUESTER', 'GENOCLAB': 'SENT_TO_CLIENT'}
+_ARCHIVE = {'COMPLETED', 'CLOSED', 'ARCHIVED'}
+_MANAGERS = {'SUPER_ADMIN', 'PLATFORM_ADMIN', 'FINANCE'}
 
 
-def _is_internal_staff(user) -> bool:
-    return (getattr(user, 'is_authenticated', False)
-            and getattr(user, 'role', '') in _STAFF_ROLES)
+def _staff_preview(user, req):
+    if not getattr(user, 'is_authenticated', False) or not user.is_active:
+        return False
+    if user.role in _MANAGERS:
+        return True
+    return user.role == 'MEMBER' and (
+        (req.assigned_to_id and req.assigned_to.user_id == user.pk)
+        or req.informed_members.filter(user_id=user.pk).exists()
+    )
 
 
-def report_viewer(request, token):
-    """Public report viewing page — accessed via the report_token UUID link.
+def _released(req):
+    """A QR/token can predate upload. Never infer release from a filename or archive.
 
-    Strict read-only. Marking the report as delivered is handled by the
-    POST beacon ``mark_report_delivered`` so that link prefetchers /
-    crawlers cannot flip ``report_delivered`` just by fetching the URL.
+    Check the latest review and dispatch, ignoring annotation-only and closure
+    events. An old dispatch cannot authorise a later upload or a forced jump.
     """
+    sent = _SENT.get(req.channel)
+    if not sent or not req.report_file or (req.status != sent and req.status not in _ARCHIVE):
+        return False
+    events = req.history.exclude(from_status=F('to_status')).exclude(
+        to_status__in=_ARCHIVE,
+    ).order_by('-created_at', '-pk').values_list('from_status', 'to_status', 'forced')[:2]
+    return list(events) == [
+        ('REPORT_VALIDATED', sent, False),
+        ('REPORT_UPLOADED', 'REPORT_VALIDATED', False),
+    ]
+
+
+def _recipient(user, req):
+    # The private link remains a guest capability. A signed-in third party
+    # cannot act on the recipient's behalf, even when authorised to review.
+    return (not user.is_authenticated or
+            (user.is_active and user.role in ('CLIENT', 'REQUESTER') and req.requester_id == user.pk))
+
+
+def _private(response):
+    add_never_cache_headers(response)
+    response['Referrer-Policy'] = 'no-referrer'
+    return response
+
+
+def _handle_storage_errors(view):
+    """Handle remote failures outside the transaction, without exposing storage details."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        try:
+            return view(*args, **kwargs)
+        except (ClientError, BotoCoreError) as exc:
+            if isinstance(exc, ClientError):
+                status = exc.response.get('ResponseMetadata', {}).get('HTTPStatusCode')
+                code = exc.response.get('Error', {}).get('Code')
+                if status == 404 or code in ('404', 'NoSuchKey', 'NotFound'):
+                    raise Http404 from None
+            logger.warning('Media storage unavailable: %s', type(exc).__name__)
+            response = HttpResponse(_('Erreur réseau, veuillez réessayer.'), status=503,
+                                    content_type='text/plain; charset=utf-8')
+            response['Retry-After'] = '60'
+            return _private(response)
+    return wrapped
+
+
+def _available(req):
     try:
-        req = Request.objects.get(report_token=token)
-    except Request.DoesNotExist:
-        raise Http404("Report not found")
-    return render(request, 'dashboard/report_viewer.html', {
+        key = validate_storage_path(default_storage, req.report_file.name)
+        return key.startswith('reports/') and default_storage.exists(key)
+    except BotoCoreError:
+        # Some SDK timeouts are also OSError: they are not missing objects.
+        raise
+    except (ValidationError, OSError):
+        return False
+
+
+def _report_for_read(user, req):
+    reviewer = _staff_preview(user, req)
+    if not reviewer and not (_recipient(user, req) and _released(req)):
+        raise Http404
+    return reviewer
+
+
+@_handle_storage_errors
+def report_viewer(request, token):
+    """Read-only viewer. The consultation beacon is not receipt confirmation."""
+    req = get_object_or_404(Request, report_token=token)
+    reviewer = _report_for_read(request.user, req)
+    if not _available(req):
+        raise Http404
+    return _private(render(request, 'dashboard/report_viewer.html', {
         'req': req,
-        'is_staff_viewer': _is_internal_staff(request.user),
-    })
+        'is_staff_viewer': reviewer,
+    }))
 
 
 @require_POST
 @rate_limit('report_delivery', limit=30, window=3600)
+@_handle_storage_errors
 def mark_report_delivered(request, token):
     """POST beacon fired by the report viewer page on first display.
 
@@ -64,7 +141,7 @@ def mark_report_delivered(request, token):
             .filter(report_token=token)
             .first()
         )
-        if req is None:
+        if not req or not _recipient(request.user, req) or not _released(req) or not _available(req):
             return HttpResponse(status=404)
         if not req.report_delivered:
             req.report_delivered = True
@@ -99,6 +176,7 @@ def _notify_report_consulted(req):
 
 
 @rate_limit('report_rating', limit=10, window=3600)
+@_handle_storage_errors
 def rate_report(request, token):
     """Handle star rating submission from the public report viewer."""
     if request.method != 'POST':
@@ -113,8 +191,8 @@ def rate_report(request, token):
             .filter(report_token=token)
             .first()
         )
-        if req is None:
-            raise Http404("Report not found")
+        if not req or not _recipient(request.user, req) or not _released(req) or not _available(req):
+            raise Http404
         req.service_rating = rating
         req.rating_comment = comment
         req.rated_at = timezone.now()
@@ -124,63 +202,92 @@ def rate_report(request, token):
 
 @require_POST
 @rate_limit('report_citation', limit=20, window=3600)
+@_handle_storage_errors
 def acknowledge_citation(request, token):
     """Mark citation as acknowledged for this report (called via AJAX)."""
-    try:
-        req = Request.objects.get(report_token=token)
+    with transaction.atomic():
+        req = Request.objects.select_for_update().filter(report_token=token).first()
+        if not req or not _recipient(request.user, req) or not _released(req) or req.channel != 'IBTIKAR' or not _available(req):
+            return JsonResponse({'ok': False}, status=404)
         if not req.citation_acknowledged:
             req.citation_acknowledged = True
             req.save(update_fields=['citation_acknowledged'])
         return JsonResponse({'ok': True})
-    except Request.DoesNotExist:
-        return JsonResponse({'ok': False}, status=404)
 
 
+@_handle_storage_errors
 def download_report(request, token):
-    """Serve the actual report file — server-side gated on the citation
-    clause for IBTIKAR (academic) requests only. GENOCLAB (commercial)
-    clients are paying customers, not researchers required to cite the
-    platform in publications; they download directly. Bypasses (devtools
-    tampering, direct /media/ URLs, scripted GETs without going through
-    the modal) all land here and are blocked for IBTIKAR until
-    ``citation_acknowledged`` is True.
-    """
+    """Opening a stream does not establish delivery or confirm receipt."""
+    req = get_object_or_404(Request, report_token=token)
+    reviewer = _report_for_read(request.user, req)
+    if not _available(req):
+        raise Http404
+    if not reviewer and req.channel == 'IBTIKAR' and not req.citation_acknowledged:
+        return _private(redirect('report_view', token=token))
+    from pathlib import PurePosixPath
+    extension = PurePosixPath(req.report_file.name).suffix.lower() or '.pdf'
+    return _private(_stream(req.report_file.name, as_attachment=True,
+                            filename=f"{req.display_id}_rapport{extension}"))
+
+
+def _stream(key, **kwargs):
     try:
-        req = Request.objects.get(report_token=token)
-    except Request.DoesNotExist:
-        raise Http404("Report not found")
+        handle = default_storage.open(key, 'rb')
+        try:
+            return FileResponse(handle, **kwargs)
+        except Exception:
+            # A remote file may be fetched lazily as FileResponse sets its headers.
+            handle.close()
+            raise
+    except BotoCoreError:
+        raise
+    except OSError:
+        # Local removal or object-store disappearance between check and open.
+        raise Http404 from None
 
-    if not req.report_file:
-        raise Http404("No report file")
 
-    # The gate — only IBTIKAR, and only for the requester. Internal staff
-    # (analyst / admins) download from the history without restriction.
-    if (req.channel == 'IBTIKAR' and not req.citation_acknowledged
-            and not _is_internal_staff(request.user)):
-        return redirect('report_view', token=token)
+@_handle_storage_errors
+def confirm_report_receipt(request, pk, channel):
+    """One explicit owner action, with atomic completion, debit and notifications."""
+    from accounts.models import User
+    from core.workflow import transition
+    from notifications.models import Notification
 
-    # First successful download = mark delivered (idempotent).
-    if not req.report_delivered:
+    if request.method != 'POST':
+        return HttpResponseForbidden()
+    try:
         with transaction.atomic():
-            locked = (
-                Request.objects.select_for_update()
-                .filter(pk=req.pk, report_delivered=False)
-                .first()
-            )
-            if locked is not None:
-                locked.report_delivered = True
-                locked.report_delivered_at = timezone.now()
-                locked.save(update_fields=['report_delivered', 'report_delivered_at'])
+            req = get_object_or_404(Request.objects.select_for_update(), pk=pk,
+                                    requester=request.user, channel=channel)
+            if req.receipt_confirmed and req.status in _ARCHIVE:
+                return redirect_to_detail(request, req)
+            if req.status != _SENT[channel] or not _released(req) or not _available(req):
+                messages.error(request, _('Le rapport n’est pas disponible pour confirmation.'))
+                return redirect_to_detail(request, req)
+            req.receipt_confirmed = True
+            req.receipt_confirmed_at = timezone.now()
+            req.save(update_fields=['receipt_confirmed', 'receipt_confirmed_at'])
+            transition(req, 'COMPLETED', request.user, notes='Réception confirmée par le destinataire')
+            recipients = Q(role__in=['SUPER_ADMIN', 'PLATFORM_ADMIN'])
+            if req.assigned_to_id:
+                recipients |= Q(pk=req.assigned_to.user_id)
+            for user in User.objects.filter(recipients, is_active=True):
+                with translation.override(user.preferred_language or 'fr'):
+                    Notification.objects.create(
+                        user=user, request=req, notification_type='WORKFLOW',
+                        message=_('Réception confirmée pour %(ref)s.') % {'ref': req.display_id},
+                    )
+    except BotoCoreError:
+        # Endpoint configuration errors may also inherit ValueError.
+        raise
+    except (PlagenorError, ValidationError, ValueError):
+        messages.error(request, _('La réception n’a pas été confirmée. Vérifiez le dossier avant de réessayer.'))
+    else:
+        messages.success(request, _('Réception confirmée pour %(ref)s.') % {'ref': req.display_id})
+    return redirect_to_detail(request, req)
 
-    # FileResponse streams the file; as_attachment triggers the download
-    # dialog instead of inline preview. Keep the report's real extension —
-    # naming a .docx ".pdf" breaks the file for the recipient.
-    import os as _os
-    _ext = _os.path.splitext(req.report_file.name)[1].lower() or '.pdf'
-    return FileResponse(req.report_file.open('rb'), as_attachment=True,
-                        filename=f"{req.display_id}_rapport{_ext}")
 
-
+@_handle_storage_errors
 def protected_report_media(request, path):
     """Gate direct ``/media/reports/<file>`` access behind the citation clause.
 
@@ -199,28 +306,19 @@ def protected_report_media(request, path):
     # GENOCLAB filename could expose a confidential commercial report.
     if req is None:
         raise Http404("Fichier introuvable")
-    if _is_internal_staff(request.user):
-        pass
-    elif not (
-        getattr(request.user, 'is_authenticated', False)
-        and req.requester_id == request.user.pk
-    ):
-        raise Http404("Fichier introuvable")
-    elif req.channel == 'IBTIKAR' and not req.citation_acknowledged:
+    if not request.user.is_authenticated:
+        raise Http404
+    reviewer = _report_for_read(request.user, req)
+    if not _available(req):
+        raise Http404
+    if not reviewer and req.channel == 'IBTIKAR' and not req.citation_acknowledged:
         if req.report_token:
-            return redirect('report_view', token=req.report_token)
+            return _private(redirect('report_view', token=req.report_token))
         return HttpResponseForbidden(
             "Veuillez accepter la clause d'auteur et de citation avant de "
             "télécharger le rapport."
         )
-    # Authorized staff/owner → stream from the configured storage backend.
-    try:
-        validate_storage_path(default_storage, rel)
-    except (ValidationError, OSError):
-        raise Http404("Fichier introuvable")
-    if not default_storage.exists(rel):
-        raise Http404("Fichier introuvable")
-    return FileResponse(default_storage.open(rel, 'rb'))
+    return _private(_stream(rel))
 
 
 # Prefixes anyone may fetch: shown on public pages (login avatars, service
@@ -231,33 +329,27 @@ _OWNER_MEDIA_PREFIXES = ('orders/', 'payments/')
 
 
 def _may_access_media(user, path) -> bool:
-    """Authorisation policy for non-report media.
-
-    - avatars/ + service_images/  → public (rendered on public pages).
-    - orders/ + payments/         → internal staff OR the request's owner.
-    - anything else (documents/, document_templates/, gifts/, …) → staff only.
-      Generated devis/factures have predictable sequential filenames, so they
-      must never be guessable by anonymous visitors; authenticated flows
-      stream them through their own permission-checked views instead.
-    """
+    """Fail closed for member files with no matching current responsibility."""
     try:
         path = canonical_media_path(path)
     except ValidationError:
         return False
     if path.startswith(_PUBLIC_MEDIA_PREFIXES):
         return True
+    if not getattr(user, 'is_authenticated', False) or not user.is_active:
+        return False
+    if user.role in _MANAGERS:
+        return True
     if path.startswith(_OWNER_MEDIA_PREFIXES):
-        if _is_internal_staff(user):
-            return True
-        if not getattr(user, 'is_authenticated', False):
-            return False
-        return Request.objects.filter(
-            Q(order_file=path) | Q(payment_receipt_file=path),
-            requester=user,
-        ).exists()
-    return _is_internal_staff(user)
+        scope = Q(assigned_to__user=user) if user.role == 'MEMBER' else Q(requester=user)
+        return Request.objects.filter(Q(order_file=path) | Q(payment_receipt_file=path), scope).exists()
+    if user.role == 'MEMBER' and path.startswith('gifts/'):
+        from accounts.models import MemberProfile
+        return MemberProfile.objects.filter(user=user, gift_image=path).exists()
+    return False
 
 
+@_handle_storage_errors
 def serve_media(request, path):
     """Stream ordinary uploaded media through the configured storage backend.
 
@@ -285,4 +377,5 @@ def serve_media(request, path):
         raise Http404("Fichier introuvable")
     if not default_storage.exists(path):
         raise Http404("Fichier introuvable")
-    return FileResponse(default_storage.open(path, 'rb'))
+    response = _stream(path)
+    return response if path.startswith(_PUBLIC_MEDIA_PREFIXES) else _private(response)

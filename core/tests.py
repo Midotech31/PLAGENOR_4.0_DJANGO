@@ -1108,7 +1108,11 @@ class IbtikarDeductionTests(TestCase):
         req = Request.objects.create(
             channel='IBTIKAR', status='SENT_TO_REQUESTER',
             requester=u, budget_amount=Decimal('30000'))
-        transition(req, 'COMPLETED', self.admin, notes='receipt confirmed')
+        with self.assertRaises(InvalidTransitionError):
+            transition(req, 'COMPLETED', self.admin, notes='receipt confirmed')
+        u.refresh_from_db()
+        self.assertEqual(u.ibtikar_declared_balance, Decimal('100000'))
+        transition(req, 'COMPLETED', u, notes='receipt confirmed')
         req.refresh_from_db()
         u.refresh_from_db()
         self.assertEqual(req.status, 'COMPLETED')

@@ -1,3 +1,5 @@
+from decimal import Decimal
+from django.core.exceptions import ValidationError
 from django.db.models import F
 import uuid
 from django.contrib.auth.decorators import login_required
@@ -161,13 +163,13 @@ def declare_ibtikar_balance(request):
     from django.conf import settings as _s
     raw = request.POST.get('declared_balance', '').strip()
     try:
-        declared = float(raw)
-    except (TypeError, ValueError):
+        declared = request.user._meta.get_field('ibtikar_declared_balance').clean(raw, request.user)
+    except ValidationError:
         messages.error(request, "Veuillez saisir un montant valide.")
         return redirect_back(request, 'dashboard:requester')
 
-    hard_cap = float(_s.IBTIKAR_BUDGET_CAP)
-    if declared < 0 or declared > hard_cap:
+    hard_cap = Decimal(str(_s.IBTIKAR_BUDGET_CAP))
+    if declared is None or declared < 0 or declared > hard_cap:
         messages.error(
             request,
             f"Le solde déclaré doit être compris entre 0 et {hard_cap:,.0f} DA.",
@@ -181,7 +183,7 @@ def declare_ibtikar_balance(request):
     ])
     messages.success(
         request,
-        f"Solde IBTIKAR mis à jour : {declared:,.0f} DA. Vous pouvez maintenant soumettre votre demande.",
+        f"Solde IBTIKAR mis à jour : {declared:,.2f} DA. Vous pouvez maintenant soumettre votre demande.",
     )
     return redirect_back(request, 'dashboard:requester')
 
@@ -204,39 +206,8 @@ def create_request(request):
 
 @requester_required
 def confirm_receipt(request, pk):
-    if request.method != 'POST':
-        return HttpResponseForbidden()
-    req = get_object_or_404(Request, pk=pk, requester=request.user, channel='IBTIKAR')
-    req.receipt_confirmed = True
-    req.receipt_confirmed_at = timezone.now()
-    req.save(update_fields=['receipt_confirmed', 'receipt_confirmed_at'])
-    # Transition SENT_TO_REQUESTER → COMPLETED
-    if req.status == 'SENT_TO_REQUESTER':
-        try:
-            from core.workflow import transition
-            from core.exceptions import InvalidTransitionError, AuthorizationError
-            transition(req, 'COMPLETED', request.user, notes='Réception confirmée par le demandeur')
-        except (InvalidTransitionError, AuthorizationError, ValueError):
-            pass
-    # Notify admin + analyst that report was downloaded/confirmed
-    from accounts.models import User
-    admins = User.objects.filter(role__in=['SUPER_ADMIN', 'PLATFORM_ADMIN'], is_active=True)
-    for admin in admins:
-        Notification.objects.create(
-            user=admin,
-            message=f"{req.display_id}: Rapport téléchargé et réception confirmée par le demandeur.",
-            request=req,
-            notification_type='WORKFLOW',
-        )
-    if req.assigned_to:
-        Notification.objects.create(
-            user=req.assigned_to.user,
-            message=f"{req.display_id}: Rapport téléchargé et réception confirmée par le demandeur.",
-            request=req,
-            notification_type='WORKFLOW',
-        )
-    messages.success(request, f"Réception confirmée pour {req.display_id}.")
-    return redirect_to_detail(request, req, 'dashboard:requester')
+    from .report import confirm_report_receipt
+    return confirm_report_receipt(request, pk, 'IBTIKAR')
 
 
 @requester_required
@@ -250,39 +221,8 @@ def confirm_appointment(request, pk):
 
 @requester_required
 def suggest_alternative_date(request, pk):
-    if request.method != 'POST':
-        return HttpResponseForbidden()
-    req = get_object_or_404(Request, pk=pk, requester=request.user, channel='IBTIKAR')
-    alt_date = request.POST.get('alt_date', '')
-    alt_note = request.POST.get('alt_note', '')
-    if alt_date:
-        from datetime import datetime as dt
-        from core.models import RequestComment
-        try:
-            parsed_date = dt.strptime(alt_date, '%Y-%m-%d').date()
-        except ValueError:
-            messages.error(request, "Date invalide.")
-            return redirect_to_detail(request, req, 'dashboard:requester')
-        # Store the alternative date on the request
-        req.alt_date_proposed = parsed_date
-        req.alt_date_note = alt_note
-        req.save(update_fields=['alt_date_proposed', 'alt_date_note'])
-        # Also log as comment for audit trail
-        RequestComment.objects.create(
-            request=req, author=request.user,
-            text=f"Date alternative proposée: {alt_date}. {alt_note}".strip(),
-            step=req.status
-        )
-        # Notify the assigned analyst
-        if req.assigned_to:
-            Notification.objects.create(
-                user=req.assigned_to.user,
-                message=f"{req.display_id}: Date alternative proposée — {parsed_date.strftime('%d/%m/%Y')}",
-                request=req,
-                notification_type='WORKFLOW',
-            )
-        messages.success(request, f"Date alternative proposée: {parsed_date.strftime('%d/%m/%Y')}")
-    return redirect_to_detail(request, req, 'dashboard:requester')
+    from dashboard.appointments import propose_alternative
+    return propose_alternative(request, pk, 'IBTIKAR')
 
 
 @requester_required
@@ -295,16 +235,13 @@ def submit_ibtikar_code(request, pk):
     if not code:
         messages.error(request, "Veuillez saisir votre code IBTIKAR.")
         return redirect_to_detail(request, req, 'dashboard:requester')
-    req.ibtikar_external_code = code
-    req.save(update_fields=['ibtikar_external_code'])
-    if req.status == 'IBTIKAR_SUBMISSION_PENDING':
-        try:
-            from core.workflow import transition
-            from core.exceptions import InvalidTransitionError, AuthorizationError
-            transition(req, 'IBTIKAR_CODE_SUBMITTED', request.user, notes=f'Code IBTIKAR: {code}')
-        except (InvalidTransitionError, AuthorizationError, ValueError):
-            pass
-    messages.success(request, "Votre code IBTIKAR a été transmis au responsable de la plateforme.")
+    from core.ibtikar.services import record_code
+    try:
+        record_code(req, code, request.user)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    else:
+        messages.success(request, "Votre code IBTIKAR a été transmis au responsable de la plateforme.")
     return redirect_to_detail(request, req, 'dashboard:requester')
 
 

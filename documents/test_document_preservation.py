@@ -106,6 +106,11 @@ class IbtikarPreservationContractTests(SimpleTestCase):
                         for spec in schema.get("attachments", [])
                     ],
                 )
+                # LibreOffice honours the table grid over individual cell widths.
+                title = next(table for table in document.tables
+                             if len(table.columns) == 4 and code in table.cell(0, 3).text)
+                self.assertLess(title.columns[1].width.cm, 0.3)
+                self.assertGreater(title.columns[0].width.cm, 9)
                 text = _collect_document_text(document)
                 self.assertIn(code, text)
                 self.assertIn(schema.get("source_version", ""), text)

@@ -6,7 +6,7 @@ from django.utils.translation import gettext_lazy as _
 from .forms import VersionedForm
 from .models import AnalysisRun, AvailabilityBlock, PlanningResource, WorkItem
 from .permissions import TEAM_ROLES
-from .services.links import request_scope
+from .services.links import new_operation_scope
 from .services.planning import GENERIC_KINDS, interval
 from .work_forms import OperationForm
 
@@ -28,7 +28,7 @@ class ScheduleForm(OperationForm):
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        requests = request_scope(user, write=True).filter(archived=False).exclude(status__in=['REJECTED', 'ARCHIVED'])
+        requests = new_operation_scope(user)
         self.fields['request'].queryset = requests
         self.fields['request'].label_from_instance = lambda row: row.display_id
         self.fields['run'].queryset = AnalysisRun.objects.filter(request__in=requests).exclude(status__in=['CANCELLED', 'COMPLETED'])

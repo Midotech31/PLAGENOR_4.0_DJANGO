@@ -296,6 +296,40 @@ class ConsumptionIntegrationTests(OperationFixtures, TestCase):
         run.refresh_from_db()
         self.assertEqual(run.status, 'PLANNED')
 
+    def test_planned_run_rechecks_lot_dates_and_batches_allocations(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from erp.services.planning import create_activity, _run_checks
+
+        source = source_samples(self.admin, self.req)[0]
+        sample = receive_sample(self.ops, key=uuid.uuid4(), code='STORED-DATE', amount=50,
+            unit=self.ul, location=self.freezer, received_on=timezone.localdate(), reason='Test',
+            request=self.req, source_key=source['key'], source_fingerprint=source['fingerprint'])
+        from erp.services.stock import remove_stock
+        remove_stock(self.ops, self.container.pk, key=uuid.uuid4(), unit=self.unit,
+                     amount=19, reason='Test')
+        second, _, _ = self.receive('SECOND', quantity=1)
+        run = self.make_run(samples=[sample])
+        reserve_run(self.ops, run.pk, expected=run.version, key=uuid.uuid4(),
+            allocations=reservation_proposal(self.ops, run)['allocations'], reason='Test')
+        self.assertEqual(RunAllocation.objects.filter(requirement__run=run).count(), 2)
+        start = timezone.now() + timedelta(days=2)
+        schedule = create_activity(self.ops, key=uuid.uuid4(), kind='ANALYSIS', title='Test',
+            assignee=self.ops, starts_at=start, ends_at=start + timedelta(hours=1), run=run)
+        _ = schedule.run.request
+        end_date = timezone.localdate(schedule.ends_at)
+        second.use_by = None
+        second.save()
+        second.lot.expires_on = end_date
+        second.lot.save()
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(_run_checks(schedule, schedule.ends_at), [])
+        with self.subTest('allocation query count'):
+            self.assertLessEqual(len(queries), 3)
+        second.lot.expires_on = end_date - timedelta(days=1)
+        second.lot.save()
+        self.assertTrue(_run_checks(schedule, schedule.ends_at))
+
     def test_linked_planning_rechecks_run_identity_status_and_input_completeness(self):
         from erp.services.planning import create_activity, readiness
         from erp.services.work import transition_work

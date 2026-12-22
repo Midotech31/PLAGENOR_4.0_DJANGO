@@ -501,10 +501,24 @@ class RequestHistory(models.Model):
     to_status = models.CharField(max_length=30)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     notes = models.TextField(default='', blank=True)
+    # Null on historic events; never infer an account debit from a quote.
+    ibtikar_expected = models.DecimalField(max_digits=12, decimal_places=2, null=True, editable=False)
+    ibtikar_applied = models.DecimalField(max_digits=12, decimal_places=2, null=True, editable=False)
     forced = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(ibtikar_expected__isnull=True, ibtikar_applied__isnull=True)
+                           | (models.Q(ibtikar_expected__isnull=False, ibtikar_expected__gt=0,
+                                       to_status='COMPLETED')
+                              & (models.Q(ibtikar_applied__isnull=True)
+                                 | models.Q(ibtikar_applied__gte=0, ibtikar_applied__lte=models.F('ibtikar_expected'))))),
+                name='request_debit_valid_amounts'),
+            models.UniqueConstraint(fields=['request'], condition=models.Q(ibtikar_expected__isnull=False),
+                                    name='request_debit_once'),
+        ]
         db_table = 'request_history'
         ordering = ['-created_at']
 

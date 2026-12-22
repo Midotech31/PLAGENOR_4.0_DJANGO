@@ -28,7 +28,7 @@
         </div>
         {% endif %}
     </div>
-    {% if appointment_pending and confirm_url %}
+    {% if appointment_pending and confirm_url and not req.archived %}
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <form method="post" action="{{ confirm_url }}" style="display:inline;">
             {% csrf_token %}
@@ -36,12 +36,12 @@
                 ✓ {% trans "Confirmer ce rendez-vous" %}
             </button>
         </form>
-        {% if alt_url %}
+        {% if alt_url and req.status == 'APPOINTMENT_PROPOSED' %}
         <form method="post" action="{{ alt_url }}" style="display:inline;" x-data="{ show:false }">
             {% csrf_token %}
             <button type="button" class="btn btn-outline" @click="show = !show">{% trans "Proposer une autre date" %}</button>
             <div x-show="show" x-transition style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
-                <input type="date" name="alt_date" class="form-control" required style="font-size:0.9rem;">
+                <input type="date" name="alt_date" min="{% now 'Y-m-d' %}" aria-label="{% trans 'Date souhaitée' %}" class="form-control" required style="font-size:0.9rem;">
                 <input type="text" name="alt_note" class="form-control" placeholder="{% trans 'Note (optionnelle)' %}" style="font-size:0.9rem;">
                 <button type="submit" class="btn btn-sm btn-primary">{% trans "Envoyer" %}</button>
             </div>

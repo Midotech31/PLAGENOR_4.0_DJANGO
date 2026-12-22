@@ -278,7 +278,7 @@
                             <input id="reassignment-reason" type="text" name="reason" class="form-control" required minlength="5" maxlength="200" placeholder="{% trans 'Ex. : retard de l’analyste actuel sur d’autres dossiers prioritaires' %}">
                             <small class="text-muted">{% trans "Cette raison est consignée dans l'historique de la demande." %}</small>
                         </div>
-                        <button type="submit" class="btn btn-primary">{% trans "Confirmer la réassignation" %}</button>
+                        <button type="submit" class="btn btn-primary" {% if not has_eligible_candidates %}disabled{% endif %}>{% trans "Confirmer la réassignation" %}</button>
                     </form>
                 </div>
                 {% endif %}
@@ -592,6 +592,14 @@
                     <span class="badge-status {{ h.to_status|lower }}" style="font-size:0.7rem;">{{ h.to_status }}</span>
                     {% if h.forced %}<span class="badge-status" style="background:#fef2f2; color:#dc2626; font-size:0.65rem;">FORCÉ</span>{% endif %}
                 </div>
+                {% if h.ibtikar_expected != None %}
+                <p class="text-sm">
+                    {% trans "Débit IBTIKAR" %} :
+                    {% if h.ibtikar_applied == None %}{% trans "Solde non déclaré" %}{% else %}{{ h.ibtikar_applied }} DA{% endif %}
+                    / {{ h.ibtikar_expected }} DA
+                    {% if h.ibtikar_applied != h.ibtikar_expected %}<strong> · {% trans "Écart à vérifier" %}</strong>{% endif %}
+                </p>
+                {% endif %}
                 {% if h.notes %}
                 <div class="text-sm text-muted" style="margin-top:4px;">{{ h.notes }}</div>
                 {% endif %}

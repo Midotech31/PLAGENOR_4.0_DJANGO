@@ -49,16 +49,21 @@
                         <span>{% trans req.get_channel_display context "channel-label" %} &middot; {{ req.service.name|default:"—" }}</span>
                         <span>{{ req.get_urgency_display }} &middot; {{ req.created_at|date:"d/m/Y" }}</span>
                     </div>
-                    <div class="data-card-row mt-2" style="gap: 0.5rem;">
+                    <div class="data-card-row mt-2" style="gap: 0.5rem; flex-wrap:wrap;">
+                        <a href="{% url 'dashboard:analyst_request_detail' req.pk %}" class="btn btn-sm btn-outline">{% trans "Voir détails" %}</a>
+                        {% if req.assignment_accepted %}
+                        <span>{% trans "Tâche acceptée" %} · {{ req.assignment_accepted_at|date:"d/m/Y H:i" }}</span>
+                        {% else %}
                         <form method="post" action="{% url 'dashboard:analyst_accept' req.pk %}" style="display:inline;">
                             {% csrf_token %}
                             <button type="submit" class="btn btn-sm btn-primary">{% trans "Accepter" %}</button>
                         </form>
+                        {% endif %}
                         <form method="post" action="{% url 'dashboard:analyst_decline' req.pk %}" style="display:inline;" x-data="{show: false}">
                             {% csrf_token %}
                             <button type="button" class="btn btn-sm btn-danger" @click="show = !show">{% trans "Décliner" %}</button>
-                            <div x-show="show" style="display:inline;">
-                                <input type="text" name="reason" placeholder="{% trans 'Raison...' %}" class="form-control" style="display:inline-block; width:200px; font-size:0.85rem;">
+                            <div x-show="show" x-cloak style="display:inline;">
+                                <input type="text" name="reason" aria-label="{% trans 'Raison du refus' %}" placeholder="{% trans 'Raison...' %}" class="form-control" style="display:inline-block; width:200px; max-width:100%; font-size:0.85rem;">
                                 <button type="submit" class="btn btn-sm btn-danger">{% trans "Confirmer" %}</button>
                             </div>
                         </form>
@@ -158,10 +163,15 @@
                             <input type="hidden" name="to_status" value="ANALYSIS_FINISHED">
                             <button type="submit" class="btn btn-sm btn-primary">{% trans "Terminer analyse" %}</button>
                         </form>
-                        {% elif req.status == 'ANALYSIS_FINISHED' %}
+                        {% elif 'PAYMENT_PENDING' in req.next_steps %}
+                        <form method="post" action="{% url 'dashboard:analyst_action' req.pk %}">
+                            {% csrf_token %}<input type="hidden" name="to_status" value="PAYMENT_PENDING">
+                            <button type="submit" class="btn btn-sm btn-primary">{% trans "Demander le paiement" %}</button>
+                        </form>
+                        {% elif 'REPORT_UPLOADED' in req.next_steps %}
                         <form method="post" action="{% url 'dashboard:analyst_upload_report' req.pk %}" enctype="multipart/form-data" style="display:inline;">
                             {% csrf_token %}
-                            <input type="file" name="report_file" class="form-control" style="display:inline-block; width:auto; font-size:0.85rem;" required>
+                            <input type="file" name="report_file" aria-label="{% trans 'Uploader rapport' %}" class="form-control" style="display:inline-block; width:auto; font-size:0.85rem;" required>
                             <button type="submit" class="btn btn-sm btn-primary">{% trans "Uploader rapport" %}</button>
                         </form>
                         {% endif %}
@@ -208,7 +218,7 @@
                         {% endif %}
 
                         <!-- Alternative date proposal from requester/client -->
-                        {% if req.alt_date_proposed %}
+                        {% if req.alt_date_proposed and req.status == 'APPOINTMENT_PROPOSED' and not req.appointment_confirmed %}
                         <div style="background:#fef3c7; border:1px solid #fde68a; border-radius:8px; padding:12px; margin-top:12px; width:100%;">
                             <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2" style="width:16px;height:16px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -218,10 +228,12 @@
                             <div style="font-size:0.8rem; color:#78350f; margin-bottom:8px;">{{ req.alt_date_note }}</div>
                             {% endif %}
                             <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                {% if req.alt_date_proposed >= today %}
                                 <form method="post" action="{% url 'dashboard:analyst_accept_alt_date' req.pk %}" style="display:inline;">
                                     {% csrf_token %}
                                     <button type="submit" class="btn btn-sm btn-primary">{% trans "Accepter" %}</button>
                                 </form>
+                                {% endif %}
                                 <form method="post" action="{% url 'dashboard:analyst_decline_alt_date' req.pk %}" style="display:inline;">
                                     {% csrf_token %}
                                     <button type="submit" class="btn btn-sm btn-outline" style="color:#dc2626; border-color:#fecaca;">{% trans "Refuser" %}</button>

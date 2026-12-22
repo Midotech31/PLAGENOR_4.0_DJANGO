@@ -1,5 +1,4 @@
 from datetime import timedelta
-from unittest.mock import patch
 
 from django import forms
 from django.test import TestCase
@@ -82,28 +81,28 @@ class OperationalFormCoverageTests(OperationFixtures, TestCase):
         self.assertIn("assignee", manager.fields)
 
     def test_planning_form_scopes_cleaning_and_create_layout(self):
-        empty_requests = Request.objects.none()
-        with patch.object(planning_forms, "request_scope", return_value=empty_requests):
-            schedule = planning_forms.ScheduleForm(user=self.ops)
-            self.assertFalse(schedule.fields["request"].queryset.exists())
-            create = planning_forms.ActivityCreateForm(user=self.ops)
+        closed = Request.objects.create(display_id='CLOSED-TEST', channel='IBTIKAR', status='CLOSED')
+        schedule = planning_forms.ScheduleForm(user=self.ops)
+        self.assertFalse(schedule.fields["request"].queryset.filter(pk=closed.pk).exists())
+        active = Request.objects.create(display_id='ACTIVE-TEST', channel='IBTIKAR', status='ASSIGNED')
+        self.assertTrue(schedule.fields["request"].queryset.filter(pk=active.pk).exists())
+        create = planning_forms.ActivityCreateForm(user=self.ops)
         self.assertNotIn("expected_version", create.fields)
         self.assertNotIn("reason", create.fields)
 
         now = timezone.now()
-        with patch.object(planning_forms, "request_scope", return_value=empty_requests):
-            valid = planning_forms.ScheduleForm(user=self.ops, data={
-                "expected_version": 0,
-                "starts_at": (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"),
-                "ends_at": (now + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
-            })
-            self.assertTrue(valid.is_valid(), valid.errors)
-            invalid = planning_forms.ScheduleForm(user=self.ops, data={
-                "expected_version": 0,
-                "starts_at": (now + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
-                "ends_at": (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"),
-            })
-            self.assertFalse(invalid.is_valid())
+        valid = planning_forms.ScheduleForm(user=self.ops, data={
+            "expected_version": 0,
+            "starts_at": (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"),
+            "ends_at": (now + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
+        })
+        self.assertTrue(valid.is_valid(), valid.errors)
+        invalid = planning_forms.ScheduleForm(user=self.ops, data={
+            "expected_version": 0,
+            "starts_at": (now + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M"),
+            "ends_at": (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"),
+        })
+        self.assertFalse(invalid.is_valid())
 
         work = create_work(self.ops, kind="CONTROL", title="Dependency")
         dep = planning_forms.DependencyForm(work=work)

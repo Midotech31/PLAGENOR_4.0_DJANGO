@@ -16,8 +16,20 @@ class ServiceAdmin(TranslationAdmin):
     list_filter = ('channel_availability', 'active')
 
 
+class WorkflowRecordAdmin(admin.ModelAdmin):
+    """Inspect business records here; edits must go through their workflow."""
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(Request)
-class RequestAdmin(admin.ModelAdmin):
+class RequestAdmin(WorkflowRecordAdmin):
     list_display = ('display_id', 'title', 'channel', 'status', 'urgency', 'requester', 'assigned_to', 'created_at')
     list_filter = ('channel', 'status', 'urgency', 'archived')
     search_fields = ('display_id', 'title', 'guest_name', 'guest_email')
@@ -25,15 +37,9 @@ class RequestAdmin(admin.ModelAdmin):
 
 
 @admin.register(Invoice)
-class InvoiceAdmin(admin.ModelAdmin):
+class InvoiceAdmin(WorkflowRecordAdmin):
     list_display = ('invoice_number', 'client', 'total_ttc', 'locked', 'created_at')
     readonly_fields = tuple(f.name for f in Invoice._meta.fields)
-
-    def has_add_permission(self, request):
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        return False
 
 
 @admin.register(Message)
@@ -43,7 +49,7 @@ class MessageAdmin(admin.ModelAdmin):
 
 
 @admin.register(RevenueArchive)
-class RevenueArchiveAdmin(admin.ModelAdmin):
+class RevenueArchiveAdmin(WorkflowRecordAdmin):
     list_display = ('month', 'year', 'channel', 'total_revenue', 'request_count')
     list_filter = ('channel', 'year')
 
@@ -56,7 +62,7 @@ class ServiceFormFieldAdmin(TranslationAdmin):
     list_filter = ('field_type', 'required')
 
 
-admin.site.register(RequestHistory)
+admin.site.register(RequestHistory, WorkflowRecordAdmin)
 admin.site.register(RequestComment)
 @admin.register(PlatformContent)
 class PlatformContentAdmin(admin.ModelAdmin):

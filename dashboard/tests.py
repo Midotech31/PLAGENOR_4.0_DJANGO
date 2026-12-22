@@ -47,9 +47,18 @@ class ReportGateTests(TestCase):
             if default_storage.exists(n):
                 default_storage.delete(n)
 
+    def released_report(self, **fields):
+        """The capability alone is not proof that this report was reviewed."""
+        from core.workflow import transition
+        fields.setdefault('report_file', 'reports/gatecheck.pdf')
+        req = Request.objects.create(status='REPORT_UPLOADED', **fields)
+        transition(req, 'REPORT_VALIDATED', self.staff)
+        transition(req, 'SENT_TO_CLIENT' if req.channel == 'GENOCLAB' else 'SENT_TO_REQUESTER', self.staff)
+        return req
+
     def test_ibtikar_unacknowledged_is_blocked(self):
         rel = _save_report()
-        Request.objects.create(channel='IBTIKAR', report_file=rel,
+        self.released_report(channel='IBTIKAR', report_file=rel,
                                requester=self.owner,
                                citation_acknowledged=False)
         self.client.force_login(self.owner)
@@ -58,7 +67,7 @@ class ReportGateTests(TestCase):
 
     def test_ibtikar_acknowledged_is_served(self):
         rel = _save_report()
-        Request.objects.create(channel='IBTIKAR', report_file=rel,
+        self.released_report(channel='IBTIKAR', report_file=rel,
                                requester=self.owner,
                                citation_acknowledged=True)
         self.client.force_login(self.owner)
@@ -70,7 +79,7 @@ class ReportGateTests(TestCase):
 
     def test_raw_genoclab_report_is_not_public(self):
         rel = _save_report()
-        Request.objects.create(channel='GENOCLAB', report_file=rel,
+        self.released_report(channel='GENOCLAB', report_file=rel,
                                requester=self.owner,
                                citation_acknowledged=False)
         resp = self.client.get('/media/' + rel)
@@ -78,7 +87,7 @@ class ReportGateTests(TestCase):
 
     def test_raw_genoclab_report_is_served_to_owner(self):
         rel = _save_report()
-        Request.objects.create(channel='GENOCLAB', report_file=rel,
+        self.released_report(channel='GENOCLAB', report_file=rel,
                                requester=self.owner)
         self.client.force_login(self.owner)
         resp = self.client.get('/media/' + rel)
@@ -88,7 +97,7 @@ class ReportGateTests(TestCase):
     def test_report_token_download_remains_available_to_guest(self):
         rel = _save_report()
         token = uuid.uuid4()
-        Request.objects.create(
+        self.released_report(
             channel='GENOCLAB', report_file=rel, report_token=token,
             requester=self.owner, display_id='GCL-REPORT-TOKEN',
         )
@@ -103,8 +112,8 @@ class ReportGateTests(TestCase):
 
     def test_delivery_beacon_requires_csrf(self):
         token = uuid.uuid4()
-        req = Request.objects.create(
-            channel='GENOCLAB', report_token=token, requester=self.owner,
+        req = self.released_report(
+            channel='GENOCLAB', report_token=token, requester=self.owner, report_file=_save_report(),
             display_id='CSRF-REPORT',
         )
         strict = Client(enforce_csrf_checks=True)
@@ -121,8 +130,8 @@ class ReportGateTests(TestCase):
 
     def test_rating_comment_is_bounded(self):
         token = uuid.uuid4()
-        req = Request.objects.create(
-            channel='GENOCLAB', report_token=token, requester=self.owner,
+        req = self.released_report(
+            channel='GENOCLAB', report_token=token, requester=self.owner, report_file=_save_report(),
             display_id='RATING-BOUND',
         )
         response = self.client.post(
@@ -1244,6 +1253,16 @@ class RoleWorkflowCoverageTests(TestCase):
             defaults['assigned_to'] = self.profile
         return Request.objects.create(**defaults)
 
+    def release_report(self, req):
+        from core.workflow import transition
+        storage = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(override_settings(MEDIA_ROOT=storage))
+        req.report_file = _save_report(req.report_file.name)
+        req.status = 'REPORT_UPLOADED'
+        req.save(update_fields=['report_file', 'status'])
+        transition(req, 'REPORT_VALIDATED', self.admin)
+        transition(req, 'SENT_TO_CLIENT' if req.channel == 'GENOCLAB' else 'SENT_TO_REQUESTER', self.admin)
+
     def test_requester_dashboard_creation_and_actions(self):
         req = self.make_request(
             'FLOW-IBK-1', appointment_date=__import__('datetime').date(2026, 9, 1),
@@ -1284,8 +1303,7 @@ class RoleWorkflowCoverageTests(TestCase):
         self.client.post(f'/dashboard/requester/rate/{req.pk}/', {'rating': '0'})
         self.client.post(f'/dashboard/requester/rate/{req.pk}/', {'rating': '5', 'comment': 'Excellent'})
         self.client.post(f'/dashboard/requester/appointment/{req.pk}/confirm/')
-        req.status = 'SENT_TO_REQUESTER'
-        req.save(update_fields=['status'])
+        self.release_report(req)
         self.client.post(f'/dashboard/requester/confirm/{req.pk}/')
         req.refresh_from_db()
         self.assertTrue(req.receipt_confirmed)
@@ -1322,8 +1340,7 @@ class RoleWorkflowCoverageTests(TestCase):
         self.client.post(f'/dashboard/client/rate/{req.pk}/', {'rating': '9'})
         self.client.post(f'/dashboard/client/rate/{req.pk}/', {'rating': '4', 'comment': 'Bien'})
         self.client.post(f'/dashboard/client/appointment/{req.pk}/confirm/')
-        req.status = 'SENT_TO_CLIENT'
-        req.save(update_fields=['status'])
+        self.release_report(req)
         self.client.post(f'/dashboard/client/confirm/{req.pk}/')
         req.refresh_from_db()
         self.assertTrue(req.receipt_confirmed)
@@ -1336,6 +1353,10 @@ class RoleWorkflowCoverageTests(TestCase):
         self.assertEqual(rejected.status, 'QUOTE_REJECTED_BY_CLIENT')
 
     def test_analyst_dashboard_task_and_appointment_actions(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        tomorrow = timezone.localdate() + timedelta(days=1)
         req = self.make_request('FLOW-AN-1', status='ASSIGNED')
         self.client.force_login(self.analyst)
         for score in (95, 80, 60, 40, 10):
@@ -1348,18 +1369,20 @@ class RoleWorkflowCoverageTests(TestCase):
         self.client.post(f'/dashboard/analyst/appointment/{req.pk}/', {
             'appointment_date': 'bad'})
         self.client.post(f'/dashboard/analyst/appointment/{req.pk}/', {
-            'appointment_date': '2026-09-20', 'appointment_time': '10:00',
+            'appointment_date': tomorrow.isoformat(), 'appointment_time': '10:00',
             'appointment_note': 'À jeun'})
         req.refresh_from_db()
-        req.alt_date_proposed = __import__('datetime').date(2026, 9, 22)
+        self.assertEqual(req.status, 'APPOINTMENT_PROPOSED')
+        req.alt_date_proposed = tomorrow + timedelta(days=2)
         req.save(update_fields=['alt_date_proposed'])
         self.client.post(f'/dashboard/analyst/alt-date/{req.pk}/accept/')
         req.refresh_from_db()
         self.assertTrue(req.appointment_confirmed)
+        self.assertEqual(req.status, 'APPOINTMENT_CONFIRMED')
 
         decline_alt = self.make_request(
             'FLOW-AN-ALT', status='APPOINTMENT_PROPOSED',
-            alt_date_proposed=__import__('datetime').date(2026, 9, 25))
+            alt_date_proposed=tomorrow + timedelta(days=5))
         self.client.post(
             f'/dashboard/analyst/alt-date/{decline_alt.pk}/decline/',
             {'decline_reason': 'Indisponible'})

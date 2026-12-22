@@ -20,6 +20,24 @@ ASSIGNMENT_WEIGHTS = {
     'availability': 10,
 }
 DEFAULT_MAX_LOAD = 5
+INITIAL_ASSIGNMENT = {'IBTIKAR': 'IBTIKAR_CODE_SUBMITTED', 'GENOCLAB': 'INVOICE_GENERATED'}
+REASSIGN_ACTIVE_STATES = (
+    'ASSIGNED', 'APPOINTMENT_PROPOSED', 'APPOINTMENT_CONFIRMED',
+    'SAMPLE_RECEIVED', 'ANALYSIS_STARTED', 'ANALYSIS_FINISHED',
+)
+
+
+def assignment_mode(request):
+    """Share eligibility for the action between request detail and locked POST."""
+    if request.archived:
+        return None
+    if request.status == INITIAL_ASSIGNMENT.get(request.channel):
+        return 'initial'
+    if request.status == 'ASSIGNED' and request.assigned_to_id is None:
+        return 'replacement'
+    if request.assigned_to_id and request.status in REASSIGN_ACTIVE_STATES:
+        return 'reassignment'
+    return None
 
 
 def _label_tokens(value):
