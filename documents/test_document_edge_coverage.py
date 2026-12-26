@@ -196,6 +196,19 @@ class IbtikarReferenceEdgeCoverageTests(SimpleTestCase):
 
 
 class IbtikarCanonicalEdgeCoverageTests(SimpleTestCase):
+    def test_arabic_document_preserves_latin_direction_and_warning(self):
+        doc = Document()
+        latin = doc.add_paragraph("Conditions :")
+        arabic = doc.add_paragraph("1. معلومات عامة")
+        _render_reference(doc, {"service_code": "EGTP-SeqS"}, "ar")
+        _rtl_document(doc, "ar")
+        self.assertEqual(latin._p.get_or_add_pPr().find(qn("w:bidi")).get(qn("w:val")), "0")
+        self.assertEqual(arabic._p.get_or_add_pPr().find(qn("w:bidi")).get(qn("w:val")), "1")
+        self.assertEqual(arabic._p.get_or_add_pPr().find(qn("w:jc")).get(qn("w:val")), "start")
+        warning = next(t for t in doc.tables if t.cell(0, 0).text.startswith("Important"))
+        self.assertIsNotNone(warning.rows[0]._tr.find(".//" + qn("w:cantSplit")))
+        self.assertTrue(warning.cell(0, 0).paragraphs[0].paragraph_format.keep_with_next)
+
     def test_rtl_helpers_and_empty_kv_table(self):
         doc = Document()
         p = doc.add_paragraph("Texte")

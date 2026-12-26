@@ -2,11 +2,11 @@ from copy import deepcopy
 import io
 from pathlib import Path
 import re
+import unicodedata
 import uuid
 
 from docx import Document
 from docx.enum.table import WD_ROW_HEIGHT_RULE
-from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
@@ -70,10 +70,18 @@ def text(key, language):
 def _direction(paragraph, rtl):
     if not rtl:
         return
+    # First strong character determines the paragraph direction, even after a
+    # number or a checkbox. Preserve Latin references and official wording.
+    direction = next((unicodedata.bidirectional(ch) for ch in paragraph.text
+                      if unicodedata.bidirectional(ch) in {'L', 'R', 'AL'}), 'L')
     ppr = paragraph._p.get_or_add_pPr()
-    if ppr.find(qn('w:bidi')) is None:
-        ppr.append(OxmlElement('w:bidi'))
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    bidi = ppr.find(qn('w:bidi'))
+    if bidi is None:
+        bidi = OxmlElement('w:bidi')
+        ppr.insert_element_before(bidi, 'w:spacing', 'w:ind', 'w:jc', 'w:rPr')
+    bidi.set(qn('w:val'), '0' if direction == 'L' else '1')
+    if direction != 'L':
+        ppr.get_or_add_jc().set(qn('w:val'), 'start')
 
 
 def _rtl_document(doc, language):
@@ -230,6 +238,9 @@ def _render_reference(doc, project, language):
             value = block.get('text') or ''
             if value.lower().startswith(('très important', 'important')):
                 add_callout(doc, value, title='Important', theme=PLAGENOR_THEME, kind='warning')
+                warning = doc.tables[-1]
+                set_cant_split(warning.rows[0])
+                warning.cell(0, 0).paragraphs[0].paragraph_format.keep_with_next = True
             elif _looks_heading(value):
                 add_section_heading(doc, value, theme=PLAGENOR_THEME, level=2)
             else:
