@@ -28,18 +28,21 @@
             </div>
         </div>
 
+        {% include "dashboard/trace_annex.html" with review=True %}
         <div class="grid-2">
             <form method="post">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="validate">
+                <input type="hidden" name="report_key" value="{{ req.report_file.name }}">
                 <button type="submit" class="btn btn-primary">{% trans "Valider le rapport" %}</button>
             </form>
             <form method="post">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="send_back">
+                <input type="hidden" name="report_key" value="{{ req.report_file.name }}">
                 <div class="form-group">
-                    <label>{% trans "Notes de révision" %}</label>
-                    <textarea name="revision_notes" class="form-control" rows="3" placeholder="{% trans 'Indiquez les corrections nécessaires...' %}"></textarea>
+                    <label for="revision-notes">{% trans "Notes de révision" %}{% if revision_required %} *{% endif %}</label>
+                    <textarea id="revision-notes" name="revision_notes"{% if revision_required %} required{% endif %} class="form-control" rows="3" placeholder="{% trans 'Indiquez les corrections nécessaires...' %}"></textarea>
                 </div>
                 <button type="submit" class="btn btn-danger">{% trans "Renvoyer pour révision" %}</button>
             </form>

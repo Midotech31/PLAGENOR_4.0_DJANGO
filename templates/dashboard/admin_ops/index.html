@@ -204,6 +204,9 @@
                         </a>
                     </div>
                     <div class="data-card-row mt-2" style="gap: 0.5rem; flex-wrap: wrap;">
+                        {% if req.assignment_blocker %}
+                        <p class="text-sm">{{ req.assignment_blocker }}</p>
+                        {% else %}
                         <form method="post" action="{% url 'dashboard:admin_assign' req.pk %}" style="display:inline;">
                             {% csrf_token %}
                             <select name="member_id" aria-label="{% trans 'Assigner à' %} — {{ req.display_id }}" class="form-control" style="display:inline-block; width:100%; min-width:0; font-size:0.85rem;" required>
@@ -213,6 +216,7 @@
                             <button type="submit" class="btn btn-sm btn-primary" {% if not req.has_eligible_candidates %}disabled{% endif %}>{% trans "Assigner" %}</button>
                             {% if not req.has_eligible_candidates %}<span class="text-muted">{% trans "Aucun analyste éligible pour le moment." %}</span>{% endif %}
                         </form>
+                        {% endif %}
                         {% if req.requester and req.requester.email %}
                         <a href="mailto:{{ req.requester.email }}?subject=PLAGENOR%20{{ req.display_id }}%20-%20{{ req.title|urlencode }}" class="btn btn-sm btn-outline" style="margin-inline-start:4px;" title="{% trans 'Contacter par email' %}">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:14px;height:14px;vertical-align:middle;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
@@ -291,6 +295,7 @@
                         <form method="post" action="{% url 'dashboard:admin_transition' req.pk %}" style="display:inline;">
                             {% csrf_token %}
                             <input type="hidden" name="to_status" value="SENT_TO_REQUESTER">
+                            <input type="hidden" name="report_key" value="{{ req.report_file.name }}">
                             <button type="submit" class="btn btn-sm btn-primary">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:14px;height:14px;vertical-align:middle;margin-inline-end:4px;"><path d="M22 2L11 13"/><path d="M22 2L15 22L11 13L2 9L22 2Z"/></svg>
                                 {% trans "Transmettre au demandeur" %}
@@ -301,6 +306,7 @@
                         <form method="post" action="{% url 'dashboard:admin_transition' req.pk %}" style="display:inline;">
                             {% csrf_token %}
                             <input type="hidden" name="to_status" value="SENT_TO_CLIENT">
+                            <input type="hidden" name="report_key" value="{{ req.report_file.name }}">
                             <button type="submit" class="btn btn-sm btn-primary">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:14px;height:14px;vertical-align:middle;margin-inline-end:4px;"><path d="M22 2L11 13"/><path d="M22 2L15 22L11 13L2 9L22 2Z"/></svg>
                                 {% trans "Transmettre au client" %}
@@ -576,6 +582,9 @@
                         <span>{{ req.service.name|default:"—" }} &middot; {% if req.requester %}{{ req.requester.get_full_name }}{% else %}{% trans "Invité" %}{% endif %}</span>
                         <span>{{ req.created_at|date:"d/m/Y H:i" }}</span>
                     </div>
+                    {% if req.assignment_blocker %}
+                    <p class="text-sm">{{ req.assignment_blocker }}</p>
+                    {% else %}
                     <form method="post" action="{% url 'dashboard:admin_assign' req.pk %}" class="data-card-row mt-2" style="gap: 0.5rem;">
                         {% csrf_token %}
                         <select name="member_id" aria-label="{% trans 'Assigner à' %} — {{ req.display_id }}" class="form-control" style="width:100%; min-width:0; font-size:0.85rem;" required>
@@ -585,6 +594,7 @@
                         <button type="submit" class="btn btn-sm btn-primary" {% if not req.has_eligible_candidates %}disabled{% endif %}>{% trans "Assigner" %}</button>
                         {% if not req.has_eligible_candidates %}<span class="text-muted">{% trans "Aucun analyste éligible pour le moment." %}</span>{% endif %}
                     </form>
+                    {% endif %}
                 </div>
                 {% empty %}
                 <div class="empty-state"><p>{% trans "Aucune demande prête pour l'assignation. Les demandes doivent d'abord passer par la validation." %}</p></div>
@@ -731,8 +741,7 @@
         <div class="card">
             <div class="card-header"><h3>{% trans "Rapports en attente de révision" %}</h3></div>
             <div class="card-body">
-                {% for req in pending_requests %}
-                    {% if req.status == 'REPORT_UPLOADED' or req.status == 'ADMIN_REVIEW' %}
+                {% for req in review_requests %}
                     <div class="data-card mb-2">
                         <div class="data-card-row">
                             <span><strong>{{ req.display_id }}</strong> — {{ req.title|truncatechars:40 }}</span>
@@ -745,21 +754,9 @@
                             {% endif %}
                         </div>
                         <div class="data-card-row mt-2" style="gap: 0.5rem;">
-                            <form method="post" action="{% url 'dashboard:admin_transition' req.pk %}" style="display:inline;">
-                                {% csrf_token %}
-                                <input type="hidden" name="to_status" value="REPORT_VALIDATED">
-                                <input type="text" name="notes" placeholder="{% trans 'Notes...' %}" class="form-control" style="display:inline-block; width:200px; font-size:0.85rem;">
-                                <button type="submit" class="btn btn-sm btn-primary">{% trans "Valider" %}</button>
-                            </form>
-                            <form method="post" action="{% url 'dashboard:admin_transition' req.pk %}" style="display:inline;">
-                                {% csrf_token %}
-                                <input type="hidden" name="to_status" value="ANALYSIS_STARTED">
-                                <input type="text" name="notes" placeholder="{% trans 'Raison du renvoi...' %}" class="form-control" style="display:inline-block; width:200px; font-size:0.85rem;">
-                                <button type="submit" class="btn btn-sm btn-danger">{% trans "Renvoyer" %}</button>
-                            </form>
+                            <a href="{% url 'dashboard:admin_report_review' req.pk %}" class="btn btn-sm btn-primary">{% trans "Réviser rapport" %}</a>
                         </div>
                     </div>
-                    {% endif %}
                 {% empty %}
                 <div class="empty-state"><p>{% trans "Aucun rapport en attente." %}</p></div>
                 {% endfor %}

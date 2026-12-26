@@ -8,6 +8,8 @@ from email.parser import BytesParser
 from unittest.mock import patch
 
 from django.db import transaction
+from django.core.files.base import ContentFile
+from plagenor.test_documents import valid_pdf_bytes
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -139,7 +141,10 @@ class WorkflowDeliveryTests(TestCase):
         self.client.force_login(self.member)
         r=self.client.get(reverse('dashboard:analyst_request_detail',args=[self.req.pk]))
         self.assertContains(r,reverse('dashboard:analyst_upload_report',args=[self.req.pk]))
-        transition(self.req,'REPORT_UPLOADED',self.member)
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            self.req.report_file.save('revision.pdf', ContentFile(valid_pdf_bytes()))
+            transition(self.req,'REPORT_UPLOADED',self.member)
         self.req.status='ANALYSIS_FINISHED';self.req.save()
         inv.payment_status='PENDING';inv.save()
         self.assertNotIn('REPORT_UPLOADED',get_allowed_transitions(self.req))
@@ -191,12 +196,13 @@ class WorkflowDeliveryTests(TestCase):
                 status='SUBMITTED' if channel=='IBTIKAR' else 'REQUEST_CREATED',requester=self.owner,service=self.service,
                 assigned_to=self.profile,appointment_date=timezone.localdate()+timedelta(days=1),
                 ibtikar_external_code='EXTERNAL-TEST',order_file='orders/test.pdf',payment_receipt_file='payments/test.pdf',
-                report_file='reports/test.pdf',report_token=uuid.uuid4(),payment_verified_at=timezone.now(),
+                report_token=uuid.uuid4(),payment_verified_at=timezone.now(),
                 payment_verified_by=self.ops,payment_verification_note='Verified test receipt',
                 quote_detail={'items':[{'label':'Assay','unit_price':100,'quantity':1,'total':100}],'vat_rate':0 if billing=='OHB' else .19})
             if channel=='GENOCLAB':
                 Invoice.objects.create(request=req,invoice_number='SMTP-INV-'+billing,total_ttc=100 if billing=='OHB' else 119)
             with TemporaryDirectory() as media,override_settings(MEDIA_ROOT=media),receiving_mailbox() as (inbox,_):
+                req.report_file.save('test.pdf', ContentFile(valid_pdf_bytes()))
                 for status in paths[channel]:
                     # Only the recipient acknowledges a delivered report.
                     actor = self.owner if status == 'COMPLETED' else self.ops

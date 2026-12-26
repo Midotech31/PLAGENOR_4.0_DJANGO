@@ -8311,3 +8311,81 @@ msgstr "طلب الدفع"
 
 msgid "Ajustement tarifaire enregistré."
 msgstr "تم تسجيل تعديل السعر."
+
+msgid "Une facture active doit être émise avant cette étape."
+msgstr "يجب إصدار فاتورة سارية قبل هذه الخطوة."
+
+msgid "Affectation indisponible à cette étape."
+msgstr "لا يمكن إسناد الطلب في هذه المرحلة."
+
+msgid "Éligible"
+msgstr "مؤهّل"
+
+msgid "Archivée"
+msgstr "مؤرشف"
+
+msgid "Code de série"
+msgstr "رمز السلسلة"
+
+msgid "Méthode et version"
+msgstr "الطريقة والإصدار"
+
+msgid "Référence des données brutes ou du manifeste"
+msgstr "مرجع البيانات الخام أو قائمة الملفات"
+
+msgid "SHA-256 des données brutes ou du manifeste"
+msgstr "بصمة SHA-256 للبيانات الخام أو قائمة الملفات"
+
+msgid "Référence et version de l’interprétation"
+msgstr "مرجع التفسير وإصداره"
+
+msgid "SHA-256 de l’interprétation"
+msgstr "بصمة SHA-256 للتفسير"
+
+msgid "Référence de signature, si disponible"
+msgstr "مرجع التوقيع إن وُجد"
+
+msgid "Motif en cas de correction"
+msgstr "سبب التصحيح"
+
+msgid "Traçabilité du rapport"
+msgstr "تتبّع التقرير"
+
+msgid "Références déclarées, sans vérification de la signature ni validation scientifique automatique."
+msgstr "مراجع مصرّح بها. لا يتم التحقق من التوقيع أو الاعتماد العلمي تلقائيا."
+
+msgid "Si vous renseignez cette section, complétez les six premiers champs. Utilisez des codes internes sans données nominatives."
+msgstr "عند استخدام هذا القسم، املأ الحقول الستة الأولى برموز داخلية دون بيانات شخصية."
+
+msgid "Aucune annexe de traçabilité fournie pour cette version."
+msgstr "لم يُرفق ملحق التتبّع لهذا الإصدار."
+
+msgid "Référence en double."
+msgstr "مرجع مكرّر."
+
+msgid "Complétez les références de traçabilité sans espaces en début ou fin."
+msgstr "أكمل مراجع التتبّع دون مسافات في البداية أو النهاية."
+
+msgid "Chaque empreinte SHA-256 doit comporter 64 caractères hexadécimaux."
+msgstr "يجب أن تتكوّن كل بصمة SHA-256 من 64 حرفا سداسي العشري."
+
+msgid "Série introuvable, annulée ou non terminée pour cette demande."
+msgstr "السلسلة غير موجودة أو ملغاة أو غير مكتملة لهذا الطلب."
+
+msgid "Précisez le motif de la nouvelle version."
+msgstr "حدّد سبب الإصدار الجديد."
+
+msgid "Intégrité du rapport non vérifiée."
+msgstr "لم يتم التأكد من سلامة التقرير."
+
+msgid "Rapport indisponible ou modifié. Vérifiez la version avant de poursuivre."
+msgstr "التقرير غير متاح أو تم تعديله. تحقّق من الإصدار قبل المتابعة."
+
+msgid "Le rapport a changé. Rechargez la page avant de poursuivre."
+msgstr "تغيّر التقرير. أعد تحميل الصفحة قبل المتابعة."
+
+msgid "Réservations ouvertes + solde initial"
+msgstr "الحجوزات المفتوحة + الرصيد الافتتاحي"
+
+msgid "Facultatif"
+msgstr "اختياري"

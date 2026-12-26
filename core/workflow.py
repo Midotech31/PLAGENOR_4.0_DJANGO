@@ -18,6 +18,7 @@ from core.state_machine import (
 )
 from core.exceptions import InvalidTransitionError, AuthorizationError
 from core.audit import log_workflow_transition
+from core.report_integrity import REPORT_EVENTS, record_report_evidence
 
 # Role-based permissions: which roles can trigger which transitions.
 # Format: {(from_status, to_status): [allowed_roles]}
@@ -119,7 +120,29 @@ def check_role_permission(request_obj, to_status, actor) -> bool:
     return role in allowed_roles
 
 
-def transition(request_obj, to_status, actor, notes='', force=False):
+def document_blocker(req, to_status):
+    """Share the document gate between read-only previews and a fresh, locked transition."""
+    if req.channel == 'IBTIKAR' and to_status in (
+            'VALIDATION_FINANCE', 'PLATFORM_NOTE_GENERATED', 'ASSIGNED', 'ANALYSIS_STARTED', 'COMPLETED'):
+        form = getattr(req, 'ibtikar_form', None)
+        if form and (form.submitted_at is None or form.estimate.get('total') is None):
+            return _('Le formulaire et son tarif doivent être validés avant cette étape.')
+        if (form and req.service_id and req.service.code in ('EGTP-Lyoph', 'EGTP-PSM')
+                and to_status in ('ASSIGNED', 'ANALYSIS_STARTED')
+                and form.staff.get('technical_validation') != 'accepted'):
+            return _('La compatibilité technique doit être validée par PLAGENOR.')
+    if req.channel == 'GENOCLAB' and to_status in (
+            'INVOICE_GENERATED', 'ASSIGNED', 'PAYMENT_PENDING', 'PAYMENT_CONFIRMED'):
+        # The overview annotates all rows at once. Transitions always load a fresh request.
+        active = getattr(req, 'has_active_invoice', None)
+        if active is None:
+            active = req.invoice_set.filter(cancelled_at__isnull=True).exists()
+        if not active:
+            return _('Une facture active doit être émise avant cette étape.')
+    return None
+
+
+def transition(request_obj, to_status, actor, notes='', force=False, *, report_key=None, report_trace=None, report_upload_sha=None):
     """
     Transition a request to a new status, recording history.
     Validates the transition against the state machine and role permissions.
@@ -139,13 +162,10 @@ def transition(request_obj, to_status, actor, notes='', force=False):
         if to_status == 'COMPLETED' and locked.requester_id and locked.requester_id != getattr(actor, 'pk', None):
             if not locked.receipt_confirmed or not locked.receipt_confirmed_at:
                 raise InvalidTransitionError(_('La confirmation du destinataire est requise.'))
-        if locked.channel == 'IBTIKAR' and to_status in ('VALIDATION_FINANCE', 'PLATFORM_NOTE_GENERATED', 'ASSIGNED', 'ANALYSIS_STARTED', 'COMPLETED'):
-            from core.ibtikar.models import IbtikarSubmission
-            form = IbtikarSubmission.objects.filter(request=locked).first()
-            if form and (form.submitted_at is None or form.estimate.get('total') is None):
-                raise InvalidTransitionError(_('Le formulaire et son tarif doivent être validés avant cette étape.'))
-            if form and locked.service_id and locked.service.code in ('EGTP-Lyoph', 'EGTP-PSM') and to_status in ('ASSIGNED', 'ANALYSIS_STARTED') and form.staff.get('technical_validation') != 'accepted':
-                raise InvalidTransitionError(_('La compatibilité technique doit être validée par PLAGENOR.'))
+        if locked.channel == 'IBTIKAR':
+            blocker = document_blocker(locked, to_status)
+            if blocker:
+                raise InvalidTransitionError(blocker)
         if not force:
             allowed = get_allowed_transitions(locked)
             if to_status not in allowed:
@@ -182,10 +202,10 @@ def transition(request_obj, to_status, actor, notes='', force=False):
             if to_status in required and not required[to_status]:
                 raise InvalidTransitionError('Les données ou documents requis pour cette étape sont manquants.')
 
-        if locked.channel == 'GENOCLAB' and to_status in ('INVOICE_GENERATED', 'ASSIGNED', 'PAYMENT_PENDING', 'PAYMENT_CONFIRMED'):
-            from core.models import Invoice
-            if not Invoice.objects.filter(request=locked, cancelled_at__isnull=True).exists():
-                raise InvalidTransitionError('Une facture active doit être émise avant cette étape.')
+        if locked.channel == 'GENOCLAB':
+            blocker = document_blocker(locked, to_status)
+            if blocker:
+                raise InvalidTransitionError(blocker)
         if to_status == 'QUOTE_SENT' and not (locked.quote_detail or {}).get('items'):
             raise InvalidTransitionError('Préparez les lignes du devis avant son envoi.')
 
@@ -195,6 +215,13 @@ def transition(request_obj, to_status, actor, notes='', force=False):
                 or not locked.payment_verification_note.strip()):
             raise InvalidTransitionError(
                 "La preuve de paiement doit être vérifiée et auditée avant confirmation.")
+
+        # A page rendered before a revision must not authorise its replacement.
+        if report_key is not None and (
+                to_status in REPORT_EVENTS or (to_status == 'ANALYSIS_STARTED'
+                                                and (old_status == 'REPORT_UPLOADED' or report_key))):
+            if not report_key or report_key != locked.report_file.name:
+                raise InvalidTransitionError(_('Le rapport a changé. Rechargez la page avant de poursuivre.'))
 
         locked.status = to_status
         locked.save(update_fields=['status', 'updated_at'])
@@ -208,7 +235,7 @@ def transition(request_obj, to_status, actor, notes='', force=False):
         # Capture the real balance change on the same transition, including
         # an absent declaration (NULL) or an exhausted declaration (0).
         evidence = _deduct_ibtikar_on_complete(locked, old_status, to_status)
-        RequestHistory.objects.create(
+        event = RequestHistory.objects.create(
             request=locked,
             from_status=old_status,
             to_status=to_status,
@@ -217,6 +244,9 @@ def transition(request_obj, to_status, actor, notes='', force=False):
             forced=force,
             **(evidence or {}),
         )
+
+        if not force and to_status in REPORT_EVENTS:
+            record_report_evidence(locked, event, report_trace, report_upload_sha)
 
         # Notifications, email and document rendering are noncritical side
         # effects. Run only after the database commit so a later rollback can
@@ -240,6 +270,9 @@ def _post_commit_transition(request_obj, old_status, to_status, actor, notes, fo
         (_create_notifications, (request_obj, to_status)),
         (_auto_generate_documents, (request_obj, to_status)),
     )
+    if force and to_status in REPORT_EVENTS:
+        # A correction is not a review or a release. Audit only.
+        effects = effects[:1]
     for effect, args in effects:
         try:
             effect(*args)

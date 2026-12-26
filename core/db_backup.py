@@ -121,7 +121,7 @@ def perform_restore(source_path: Path) -> None:
     else:
         _validate_pg_dump(source_path)
         cmd = [
-            'pg_restore', '--clean', '--if-exists',
+            'pg_restore', '--clean', '--if-exists', '--single-transaction', '--exit-on-error',
             '--no-owner', '--no-privileges',
             '--host', str(db.get('HOST') or 'localhost'),
             '--port', str(db.get('PORT') or '5432'),

@@ -1,4 +1,8 @@
+from hashlib import sha256
 from uuid import uuid4
+
+from botocore.exceptions import BotoCoreError, ClientError
+from django.utils.translation import gettext as _
 
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseForbidden
@@ -15,6 +19,7 @@ from core.workflow import get_allowed_transitions, transition
 from core.productivity import compute_member_productivity
 from core.exceptions import InvalidTransitionError, AuthorizationError
 from core.uploads import validate_upload
+from dashboard.trace_annex import trace_annex
 from django.core.exceptions import ValidationError
 from notifications.models import Notification
 
@@ -405,11 +410,23 @@ def upload_report(request, pk):
     # transition failure rolls back the report_file column (preventing a
     # saved file path with an unchanged status). The file on disk may remain
     # as an unreferenced orphan, which is acceptable; the DB row is consistent.
-    req.report_file = request.FILES['report_file']
+    upload = request.FILES['report_file']
+    upload.name = 'v2-' + upload.name
+    upload_sha = sha256(upload.read()).hexdigest()
+    upload.seek(0)
     try:
         with transaction.atomic():
+            req = Request.objects.select_for_update().get(pk=pk)
+            if req.assigned_to_id != profile.pk:
+                return HttpResponseForbidden()
+            trace = trace_annex(req, request.POST)
+            req.report_file = upload
             req.save(update_fields=['report_file'])
-            transition(req, 'REPORT_UPLOADED', request.user, notes='Rapport uploadé')
+            transition(req, 'REPORT_UPLOADED', request.user, notes='Rapport uploadé',
+                       report_trace=trace, report_upload_sha=upload_sha)
+    except (OSError, BotoCoreError, ClientError):
+        messages.error(request, _('Erreur réseau, veuillez réessayer.'))
+        return redirect_to_detail(request, req, 'dashboard:analyst')
     except (InvalidTransitionError, AuthorizationError, ValueError) as e:
         messages.error(request, str(e))
         return redirect_to_detail(request, req, 'dashboard:analyst')

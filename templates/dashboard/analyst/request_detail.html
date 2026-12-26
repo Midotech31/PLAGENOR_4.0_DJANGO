@@ -348,7 +348,8 @@
                     {% if can_upload_report %}
                     <form method="post" action="{% url 'dashboard:analyst_upload_report' req.pk %}" enctype="multipart/form-data" style="display:inline;">
                         {% csrf_token %}
-                        <input type="file" name="report_file" class="form-control" style="display:inline-block; width:auto; font-size:0.85rem;" required>
+                        {% include "dashboard/trace_annex.html" %}
+                        <label>{% trans "Rapport" %}<input type="file" name="report_file" class="form-control" required></label>
                         <button type="submit" class="btn btn-sm btn-primary">{% trans "Uploader rapport" %}</button>
                     </form>
                     {% endif %}

@@ -248,7 +248,7 @@
             <div class="card-header"><h3>{% trans "Assignation" %}</h3></div>
             <div class="card-body">
                 {% if req.assigned_to %}
-                <div class="data-card-row"><span class="text-muted">{% trans "Analyste assigné" %}</span><strong>{{ req.assigned_to.user.get_full_name }}</strong></div>
+                <div class="data-card-row"><span class="text-muted">{% trans "Analyste assigné" %}</span><strong>{{ req.assigned_to.user.get_full_name|default:req.assigned_to.user.username }} <bdi>(#{{ req.assigned_to_id }})</bdi></strong></div>
                 {% if req.assignment_accepted %}
                 <div class="data-card-row"><span class="text-muted">{% trans "Acceptée" %}</span><strong style="color:#059669;">{% trans "Oui" %} — {{ req.assignment_accepted_at|date:"d/m/Y H:i" }}</strong></div>
                 {% endif %}
@@ -285,6 +285,11 @@
                 {% else %}
                 <div class="text-muted">{% trans "Non encore assigné." %}</div>
                 {% endif %}
+                {% if assignment_blocker %}
+                <p class="text-sm">{{ assignment_blocker }}</p>
+                {% elif not can_assign and not can_reassign_active %}
+                <p class="text-sm">{% trans "Affectation indisponible à cette étape." %} {{ req.get_channel_display }} · {% if req.archived %}{% trans "Archivée" %}{% else %}{{ req.get_status_display }}{% endif %}</p>
+                {% endif %}
                 {% if can_assign %}
                 <form method="post" action="{% url 'dashboard:admin_assign' req.pk %}" style="margin-top:12px;">
                     {% csrf_token %}
@@ -298,15 +303,19 @@
                     <button type="submit" class="btn btn-primary" {% if not has_eligible_candidates %}disabled{% endif %}>{% if req.assigned_to %}{% trans "Confirmer l’affectation" %}{% else %}{% trans "Assigner" %}{% endif %}</button>
                 </form>
                 {% endif %}
-                {% if can_assign or can_reassign_active %}
-                    {% if not has_eligible_candidates %}<p class="text-muted">{% trans "Aucun analyste éligible pour le moment." %}</p>{% endif %}
+                {% if can_assign or can_reassign_active or assignment_blocker %}
+                    {% if not has_eligible_candidates and not assignment_blocker %}<p class="text-muted">{% trans "Aucun analyste éligible pour le moment." %}</p>{% endif %}
                     <details style="margin-top:12px;">
                         <summary>{% trans "Critères d’éligibilité des analystes" %}</summary>
                         <p class="text-sm">{% trans "Compte analyste actif, disponibilité, capacité et technique active correspondant au service." %}</p>
                         <ul class="text-sm" style="padding-inline-start:20px; overflow-wrap:anywhere;">
-                        {% for candidate in assignment_candidates %}{% if candidate.reasons %}
-                            <li><strong>{{ candidate.member.user.get_full_name|default:candidate.member.user.username }}</strong> : {{ candidate.reasons|join:" " }}</li>
-                        {% endif %}{% endfor %}
+                        {% for candidate in assignment_candidates %}
+                            <li><strong><bdi>{{ candidate.member.user.get_full_name|default:candidate.member.user.username }} (#{{ candidate.member.pk }})</bdi></strong> :
+                                {% if candidate.reasons %}{{ candidate.reasons|join:" " }}{% else %}{% trans "Éligible" %}{% endif %}</li>
+                        {% endfor %}
+                        {% for account in missing_profiles %}
+                            <li>{% trans "Utilisateur" %} <strong><bdi>{{ account.get_full_name }} (#{{ account.pk }})</bdi></strong> · {% trans "Profil" %} : {% trans "Absent" %}</li>
+                        {% endfor %}
                         </ul>
                         {% if request.user.role == 'SUPER_ADMIN' %}<a href="{% url 'dashboard:superadmin' %}?tab=members">{% trans "Gérer les compétences et la disponibilité" %}</a>{% endif %}
                     </details>
@@ -635,11 +644,17 @@
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-start;">
 
             {# Transition buttons based on allowed transitions #}
+            {% if req.status == 'REPORT_UPLOADED' %}
+            <a href="{% url 'dashboard:admin_report_review' req.pk %}" class="btn btn-sm btn-primary">{% trans "Réviser rapport" %}</a>
+            {% else %}
             {% for t in allowed_transitions %}
             {% if t != 'ASSIGNED' %}
             <form method="post" action="{% if t == 'INVOICE_GENERATED' %}{% url 'dashboard:admin_generate_invoice' req.pk %}{% else %}{% url 'dashboard:admin_transition' req.pk %}{% endif %}" style="display:inline;">
                 {% csrf_token %}
                 <input type="hidden" name="to_status" value="{{ t }}">
+                {% if req.status == 'REPORT_VALIDATED' %}
+                <input type="hidden" name="report_key" value="{{ req.report_file.name }}">
+                {% endif %}
                 {% if t == 'REJECTED' %}
                 <button type="submit" class="btn btn-sm btn-danger">{% trans "Rejeter" %}</button>
                 {% elif t == 'IBTIKAR_SUBMISSION_PENDING' %}
@@ -654,14 +669,13 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:14px;height:14px;vertical-align:middle;margin-inline-end:4px;"><path d="M22 2L11 13"/><path d="M22 2L15 22L11 13L2 9L22 2Z"/></svg>
                     {% trans "Transmettre le rapport au client" %}
                 </button>
-                {% elif t == 'ANALYSIS_STARTED' and req.status == 'REPORT_UPLOADED' %}
-                <button type="submit" class="btn btn-sm btn-outline" style="color:#d97706; border-color:#fde68a;">{% trans "Renvoyer pour révision" %}</button>
                 {% else %}
                 <button type="submit" class="btn btn-sm btn-primary">{{ t }}</button>
                 {% endif %}
             </form>
             {% endif %}
             {% endfor %}
+            {% endif %}
 
             {# GENOCLAB: Quote preparation button #}
             {% if req.channel == 'GENOCLAB' and req.status == 'REQUEST_CREATED' or req.status == 'QUOTE_DRAFT' and req.channel == 'GENOCLAB' %}
