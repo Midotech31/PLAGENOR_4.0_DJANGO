@@ -2109,6 +2109,18 @@ a:has(.service-card):hover .service-card,
 /* ============================================================
    Sidebar Mobile Overlay
    ============================================================ */
+.sidebar-close { display: none; }
+@media (max-width: 768px) {
+    .sidebar .sidebar-brand { position: relative; padding-inline-end: 54px; }
+    .sidebar-close {
+        position: absolute; inset-inline-end: 6px; top: 10px;
+        display: grid; place-items: center; width: 44px; height: 44px;
+        color: white; background: transparent; border: 0;
+        cursor: pointer; font-size: 26px; line-height: 1;
+    }
+    .sidebar-close:focus-visible { outline: 2px solid white; outline-offset: -3px; }
+}
+
 .sidebar-overlay {
     display: none;
     position: fixed;
@@ -2167,10 +2179,7 @@ a:has(.service-card):hover .service-card,
         overflow: hidden;
         text-overflow: ellipsis;
     }
-    /* Search + the standalone logout button are redundant on mobile
-       (logout also lives in the profile dropdown) — hide to save space. */
     .topbar-search { display: none; }
-    .topbar-logout { display: none; }
     /* Keep dropdowns inside the viewport. */
     .topbar-menu { position: static; }
     .notif-dropdown,
@@ -2251,6 +2260,27 @@ a:has(.service-card):hover .service-card,
 .sidebar-logout-btn svg {
     width: 14px;
     height: 14px;
+}
+
+/* Keep the page title readable alongside all three languages. */
+@media (max-width: 560px) {
+    .topbar {
+        height: auto;
+        flex-wrap: wrap;
+        gap: 0;
+        padding: 4px 10px 8px;
+    }
+    .topbar-left { display: contents; }
+    .topbar-right { gap: 2px; }
+    .topbar .topbar-logout { padding-inline: 7px; min-height: 32px; }
+    .topbar-title {
+        order: 1;
+        flex: 0 0 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.35;
+        margin: 0;
+    }
 }
 
 /* --- Topbar Action Buttons (Language / Logout) --- */

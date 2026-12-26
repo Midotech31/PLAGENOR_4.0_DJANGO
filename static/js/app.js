@@ -82,18 +82,64 @@ function toggleLanguage() {
     form.submit();
 }
 
-// Mobile sidebar toggle
-function toggleSidebar() {
-    document.querySelector('.sidebar')?.classList.toggle('open');
-}
-
-// Close sidebar on overlay click (mobile)
-document.addEventListener('click', (e) => {
-    const sidebar = document.querySelector('.sidebar');
-    if (sidebar?.classList.contains('open') && !sidebar.contains(e.target) && !e.target.closest('.topbar-hamburger')) {
-        sidebar.classList.remove('open');
+// Keep the mobile drawer, keyboard focus and disclosure state in sync.
+(function () {
+    const panel = document.getElementById('sidebar');
+    const trigger = document.querySelector('.topbar-hamburger');
+    if (!panel || !trigger) return;
+    const mobile = window.matchMedia('(max-width: 768px)');
+    const close = panel.querySelector('.sidebar-close');
+    const overlay = document.querySelector('.sidebar-overlay');
+    const content = document.querySelector('.main-content');
+    const skipLink = document.querySelector('.skip-link');
+    if (!close || !overlay) return;
+    function setOpen(open, restoreFocus) {
+        open = open && mobile.matches;
+        panel.classList.toggle('open', open);
+        panel.inert = mobile.matches && !open;
+        trigger.setAttribute('aria-expanded', String(open));
+        if (content) content.inert = open;
+        if (skipLink) skipLink.inert = open;
+        if (open) {
+            panel.scrollTop = 0;
+            close.focus({preventScroll: true});
+        } else if (restoreFocus && mobile.matches) {
+            trigger.focus({preventScroll: true});
+        }
     }
-});
+    function reset() {
+        const focusInside = panel.contains(document.activeElement);
+        setOpen(false, focusInside);
+        if (focusInside && !mobile.matches && document.activeElement === close) {
+            panel.querySelector('nav a')?.focus();
+        }
+    }
+    function dismiss() { setOpen(false, true); }
+    trigger.addEventListener('click', () => setOpen(!panel.classList.contains('open'), true));
+    close.addEventListener('click', dismiss);
+    overlay.addEventListener('click', dismiss);
+    document.addEventListener('keydown', event => {
+        if (!panel.classList.contains('open')) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            dismiss();
+        } else if (event.key === 'Tab') {
+            const nodes = [...panel.querySelectorAll('a[href],button:not(:disabled)')]
+                .filter(el => el.tabIndex >= 0 && el.getClientRects().length);
+            const first = nodes[0], last = nodes[nodes.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        }
+    });
+    mobile.addEventListener('change', reset);
+    window.addEventListener('pageshow', event => { if (event.persisted) reset(); });
+    reset();
+})();
 
 // Dynamic service form loading
 document.addEventListener('DOMContentLoaded', function() {

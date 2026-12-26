@@ -66,6 +66,20 @@ for (const username of ['admin', 'admin_ops']) {
       await expect(bell).toBeFocused();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({path: testInfo.outputPath(`menus-${username}-${lang}.png`), fullPage: false});
+      const previous = page.viewportSize();
+      const heading = page.locator('.topbar-title');
+      for (const width of [320, 390, 768]) {
+        await page.setViewportSize({width, height: 844});
+        expect.soft(await heading.evaluate(el => el.scrollWidth - el.clientWidth), 'title at '+width).toBeLessThanOrEqual(1);
+        const edges = await page.locator('.topbar-hamburger,.topbar-bell,.topbar-avatar-btn,.topbar .lang-switcher button,.topbar-logout').evaluateAll(
+          els => els.every(el => {
+            const r = el.getBoundingClientRect();
+            return r.left >= 0 && r.right <= innerWidth && r.width >= 24 && r.height >= 24;
+          })
+        );
+        expect.soft(edges, 'controls at '+width).toBe(true);
+      }
+      await page.setViewportSize(previous);
       expect(errors).toEqual([]);
     });
   }

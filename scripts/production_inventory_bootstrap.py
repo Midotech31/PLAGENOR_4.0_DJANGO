@@ -134,6 +134,16 @@ def _database_identity():
         return str(database), str(version)
 
 
+def _verify_persisted(name, expected):
+    """The storage backend may acknowledge an incomplete write. Read it back."""
+    digest = hashlib.sha256()
+    with default_storage.open(name, "rb") as stream:
+        for chunk in iter(lambda: stream.read(256 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != expected:
+        raise RuntimeError("Encrypted backup read-back verification failed.")
+
+
 def _backup_database():
     database_url = (
         os.getenv("BACKUP_DATABASE_URL")
@@ -197,6 +207,7 @@ def _backup_database():
         if not default_storage.exists(saved_name):
             raise RuntimeError("Encrypted database backup was not persisted.")
 
+        _verify_persisted(saved_name, digest)
         metadata = {
             "created_at": timestamp,
             "cipher": "fernet-hkdf-sha256-v1",
@@ -209,12 +220,14 @@ def _backup_database():
             "render_commit": os.getenv("RENDER_GIT_COMMIT", ""),
             "backup_object": saved_name,
         }
+        sidecar = json.dumps(metadata, ensure_ascii=False, sort_keys=True).encode("utf-8")
         metadata_name = default_storage.save(
             object_name + ".json",
-            ContentFile(json.dumps(metadata, ensure_ascii=False, sort_keys=True).encode("utf-8")),
+            ContentFile(sidecar),
         )
         if not default_storage.exists(metadata_name):
             raise RuntimeError("Backup metadata was not persisted.")
+        _verify_persisted(metadata_name, hashlib.sha256(sidecar).hexdigest())
         return metadata
 
 

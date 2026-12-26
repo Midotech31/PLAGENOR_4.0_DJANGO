@@ -1,6 +1,6 @@
 name: Database Backup
 
-# Weekly production backup (Mondays 03:00 UTC) + on-demand.
+# Weekly production backup (Mondays 03:17 UTC) + on-demand.
 #
 # GitHub stores NO production database credential and NO encryption key.
 # The job requests a short-lived GitHub OIDC token. PLAGENOR validates the
@@ -16,7 +16,7 @@ on:
       - 'plagenor/test_github_backup.py'
       - 'scripts/production_inventory_bootstrap.py'
   schedule:
-    - cron: '0 3 * * 1'
+    - cron: '17 3 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -66,6 +66,7 @@ jobs:
           python - <<'PY'
           import json
           import os
+          import re
           from pathlib import Path
 
           path = Path("backup-metadata.json")
@@ -88,15 +89,20 @@ jobs:
               )
           if not str(data["backup_object"]).startswith("database_backups/"):
               raise SystemExit("Backup object is outside the private backup prefix")
-          if len(str(data["ciphertext_sha256"])) != 64:
-              raise SystemExit("Invalid ciphertext SHA-256")
+          if any(not re.fullmatch("[0-9a-f]{64}", str(data[key]))
+                 for key in ("plaintext_sha256", "ciphertext_sha256")):
+              raise SystemExit("Invalid backup digest")
+          if (str(data.get("github_run_id")) != os.environ["GITHUB_RUN_ID"]
+                  or str(data.get("github_run_attempt")) != os.environ["GITHUB_RUN_ATTEMPT"]):
+              raise SystemExit("Backup receipt does not match this workflow run")
           if int(data["plaintext_bytes"]) <= 0 or int(data["ciphertext_bytes"]) <= 0:
               raise SystemExit("Backup size must be positive")
 
+          # Publish only the receipt; private object keys and DB identity stay private.
+          fields = ("status", "created_at", "ciphertext_sha256", "ciphertext_bytes",
+                    "render_commit", "github_run_id", "github_run_attempt")
+          path.write_text(json.dumps({k: data[k] for k in fields}), encoding="utf-8")
           print("Encrypted production backup verified.")
-          print("Object:", data["backup_object"])
-          print("Ciphertext SHA-256:", data["ciphertext_sha256"])
-          print("PostgreSQL:", data["postgres_server_version"])
           PY
 
       - name: Upload non-secret backup evidence
@@ -106,3 +112,17 @@ jobs:
           path: backup-metadata.json
           if-no-files-found: error
           retention-days: 90
+
+  report-failure:
+    needs: backup
+    if: ${{ always() && needs.backup.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Surface a failed or incomplete backup in Actions
+        run: |
+          echo "::error title=PLAGENOR — sauvegarde non confirmée::Vérifier la disponibilité, le stockage et le reçu avant toute reprise."
+          echo "### Sauvegarde PostgreSQL non confirmée" >> "$GITHUB_STEP_SUMMARY"
+          echo "Contrôler le dernier reçu valide et le stockage privé. Relancer sur main après diagnostic." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
