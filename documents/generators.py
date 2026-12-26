@@ -81,7 +81,8 @@ def _money(value, currency='DA', placeholder='N/A'):
     if value is None:
         return placeholder
     try:
-        return f"{value:,.0f} {currency}".replace(',', ' ')
+        amount = f"{value:,.2f}".removesuffix('.00').replace(',', ' ')
+        return f"{amount} {currency}"
     except (TypeError, ValueError):
         return placeholder
 
@@ -647,7 +648,7 @@ def generate_platform_note(request_obj) -> str:
     ensure_institutional_header(doc)
     # Tariff justification — appended even when a template was used.
     if not using_programmatic:
-        _render_tariff_breakdown(doc, request_obj)
+        _render_tariff_breakdown(doc, request_obj, budget_label=field_map['BUDGET_AMOUNT'])
     _inject_document_blocks(doc, 'PLATFORM_NOTE', request_obj)
     # The platform note is meant to be copy-pasted into the DGRSDT
     # IBTIKAR web portal. Word tables paste as tab-separated mush in
@@ -741,7 +742,7 @@ def _summarise_samples(samples, total_n) -> str:
     return f"{base} ({', '.join(parts)})"
 
 
-def _render_tariff_breakdown(doc, request_obj) -> None:
+def _render_tariff_breakdown(doc, request_obj, *, budget_label=None) -> None:
     """Render an itemised tariff justification in the platform note.
 
     Renders a styled section that breaks the total down by:
@@ -752,12 +753,11 @@ def _render_tariff_breakdown(doc, request_obj) -> None:
       * Multiplicateur appliqué
       * Nombre d'échantillons (résumé : compte total + ventilation par
         type quand l'isolat est hétérogène — pas le détail ligne à ligne)
-      * Total = base × multiplicateur × N (utilise admin_validated_price
-        si l'admin_ops a réajusté le tarif)
+      * Montant de la demande ou mention « À valider »
 
-    Source of truth: re-runs ``resolve_cost`` from ``core.pricing`` so the
-    figures here are the SAME ones the requester saw live in the form.
-    Defensive against missing data — every label degrades to "—".
+    Keep the same amount as the note's budget field, including explicit
+    zero and pending prices. Current catalogue details are indicative;
+    they must never reprice an existing request.
     """
     from core.pricing import resolve_cost
 
@@ -816,7 +816,7 @@ def _render_tariff_breakdown(doc, request_obj) -> None:
             mult_map = pricing.get('multipliers', {}) or {}
             if base_price is None:
                 key = 'pathogenic' if pathogenic else 'non_pathogenic'
-                base_price = bp_map.get(key) or bp_map.get('default')
+                base_price = bp_map.get(key, bp_map.get('default'))
             if multiplier is None and mult_key is not None:
                 multiplier = mult_map.get(str(mult_key))
                 if multiplier is None:
@@ -832,16 +832,10 @@ def _render_tariff_breakdown(doc, request_obj) -> None:
     if multiplier is None:
         multiplier = 1
 
-    # Total — prefer admin_validated_price (admin re-pricing post-
-    # submission) over the live resolver result, over the saved
-    # budget_amount.
     admin_price = getattr(request_obj, 'admin_validated_price', None)
-    if admin_price:
-        total = float(admin_price)
-        price_source = 'Réajusté par administration'
-    else:
-        total = result.get('total') or request_obj.budget_amount or 0
-        price_source = None
+    if budget_label is None:
+        recorded = admin_price if admin_price is not None else request_obj.budget_amount
+        budget_label = _money(recorded, placeholder=str(recorded))
 
     # Sample summary — count total + breakdown by primary categorical
     # column (organism_type, etc.) when the column is heterogeneous.
@@ -853,18 +847,15 @@ def _render_tariff_breakdown(doc, request_obj) -> None:
         ("Mode / niveau retenu", str(mult_key) if mult_key else '—'),
         ("Caractère pathogène",
          '—' if pathogenic is None else ('Oui' if pathogenic else 'Non')),
-        ("Prix de base unitaire",
-         f"{float(base_price):,.0f} DA".replace(',', ' ')
-         if isinstance(base_price, (int, float)) else '—'),
+        ("Prix de base unitaire", _money(base_price, placeholder='—')),
         ("Multiplicateur appliqué",
          f"× {multiplier}" if multiplier not in (None, '—') else '—'),
         ("Nombre d'échantillons", samples_label),
-        ("Total",
-         f"{float(total):,.0f} DA".replace(',', ' ')
-         if isinstance(total, (int, float)) else str(total)),
+        ("Total", budget_label),
     ]
-    if price_source:
-        rows.append(("Source du tarif", price_source))
+    if admin_price is not None:
+        rows.append(("Source du tarif", "Réajusté par administration" if admin_price != request_obj.budget_amount
+                     else "Montant validé"))
     # Rendered as plain "Label : value" paragraphs (no Word table). The
     # platform note is meant to be copy-pasted into the DGRSDT IBTIKAR
     # portal, where pasted Word tables turn into tab-separated mush in
@@ -880,16 +871,9 @@ def _render_tariff_breakdown(doc, request_obj) -> None:
             run_v.font.size = Pt(12)
             run_v.bold = True
 
-    # When the admin re-priced the request, the unit figures above are
-    # indicative — the total is the validated amount, not their product.
-    if price_source:
-        note = ("Montant total arrêté par réajustement administratif ; "
-                "les valeurs unitaires ci-dessus sont fournies à titre indicatif.")
-    else:
-        note = ("Formule appliquée : Prix de base × Multiplicateur × "
-                "Nombre d'échantillons.")
     doc.add_paragraph(
-        note,
+        "Les valeurs unitaires et le multiplicateur sont indicatifs. "
+        "Le total reprend le montant enregistré dans la demande.",
         style='Intense Quote' if 'Intense Quote' in [s.name for s in doc.styles] else None,
     )
 
@@ -953,10 +937,10 @@ def _build_platform_note_programmatic(request_obj, field_map) -> DocumentType:
     line('Échantillons', _summarise_samples(samples, count or len(samples)))
 
     add_section_heading(doc, 'Décompte budgétaire IBTIKAR', theme=PLAGENOR_THEME)
-    line('Budget annuel par étudiant', '200 000 DA')
+    line('Budget annuel par étudiant', 'À confirmer selon la décision applicable')
     line('Montant de cette prestation', field_map['BUDGET_AMOUNT'], strong=True)
     line('Solde IBTIKAR déclaré', field_map['IBTIKAR_BALANCE'])
-    _render_tariff_breakdown(doc, request_obj)
+    _render_tariff_breakdown(doc, request_obj, budget_label=field_map['BUDGET_AMOUNT'])
 
     add_section_heading(doc, 'Assignation', theme=PLAGENOR_THEME)
     line('Analyste', field_map['ASSIGNED_ANALYST'])

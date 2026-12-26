@@ -141,6 +141,11 @@ def _cached_doc_path(req, template_type, suffix='.docx'):
     safe_id += '__' + (get_language() or 'fr')
     if template_type == 'IBTIKAR_FORM':
         safe_id += '__canonical6_flow__' + (str(form.revision) + '__' + form.schema_hash[:12] if form else 'legacy')
+    if template_type == 'PLATFORM_NOTE':
+        # Legacy cost adjustments need not advance Request.updated_at.
+        # Version both output formats without replacing archived files.
+        amounts = (req.budget_amount, req.admin_validated_price, req.declared_ibtikar_balance)
+        safe_id += '__amounts2__' + hashlib.sha256(repr(amounts).encode()).hexdigest()[:24]
     blocks_sig = _block_signature(req, template_type)
     fields_sig = _service_fields_signature(req)
     templates_sig = '0'

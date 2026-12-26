@@ -4,10 +4,13 @@ from django.shortcuts import render, get_object_or_404, redirect
 from dashboard.utils import redirect_back
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Sum
+from django.core.paginator import Paginator
+from django.db.models import Count, F, Q, Sum
+from django.db.models.functions import Coalesce
+from django.utils.translation import gettext as _
 from django.utils import timezone
 
-from core.models import Request, Invoice
+from core.models import Request, Invoice, RequestHistory
 from core.workflow import transition
 from core.financial import get_budget_dashboard, get_revenue_summary
 from core.audit import log_financial_action
@@ -23,6 +26,27 @@ def finance_required(view_func):
     return login_required(wrapper)
 
 
+def _settlement_review(page_number):
+    # Only actual completion evidence identifies a debit. A quote, a historical
+    # boolean flag and a missing event are not amounts (nor proof of exemption).
+    recorded = RequestHistory.objects.filter(
+        request__channel='IBTIKAR', ibtikar_expected__isnull=False,
+    ).annotate(difference=F('ibtikar_expected') - F('ibtikar_applied'))
+    totals = recorded.aggregate(
+        applied=Sum('ibtikar_applied'),
+        shortfall=Sum('difference'),
+        unknown=Count('pk', filter=Q(ibtikar_applied__isnull=True)),
+    )
+    completed = Request.objects.filter(channel='IBTIKAR', status__in=['COMPLETED', 'CLOSED'])
+    totals['unrecorded'] = completed.exclude(history__ibtikar_expected__isnull=False).count()
+    review = recorded.filter(
+        Q(ibtikar_applied__isnull=True) | Q(ibtikar_applied__lt=F('ibtikar_expected'))
+    ).order_by('-created_at', '-pk').values(
+        'request__display_id', 'created_at', 'ibtikar_expected', 'ibtikar_applied', 'difference',
+    )
+    return totals, Paginator(review, 20).get_page(page_number)
+
+
 @finance_required
 def index(request):
     # KPIs from financial engine
@@ -35,7 +59,9 @@ def index(request):
 
     # IBTIKAR requests pending finance validation
     pending_validation = Request.objects.filter(
-        channel='IBTIKAR', status='VALIDATION_FINANCE'
+        channel='IBTIKAR', status='VALIDATION_FINANCE', archived=False
+    ).annotate(
+        review_amount=Coalesce('admin_validated_price', 'budget_amount'),
     ).select_related('service', 'requester').order_by('-created_at')
 
     # Budget overview by status
@@ -57,7 +83,10 @@ def index(request):
         request__status__in=['COMPLETED', 'ARCHIVED'], cancelled_at__isnull=True
     ).aggregate(total=Sum('total_ttc'))['total'] or 0
 
+    settlements, gaps = _settlement_review(request.GET.get('gap_page'))
     context = {
+        'settlements': settlements,
+        'gaps': gaps,
         'ibtikar_virtual': ibtikar_virtual,
         'genoclab_real': genoclab_real,
         'ohb_real': budget_data['ohb']['total'],
@@ -83,12 +112,22 @@ def validate_budget(request, pk):
         with transaction.atomic():
             req = get_object_or_404(
                 Request.objects.select_for_update(), pk=pk)
+            if req.channel != 'IBTIKAR' or req.status != 'VALIDATION_FINANCE' or req.archived:
+                raise ValueError(_("Cette demande n’est plus en attente de validation financière."))
             if action == 'approve':
-                req.admin_validated_price = req.budget_amount
+                amount = req.admin_validated_price
+                if amount is None:
+                    amount = req.budget_amount
+                # The submitted value is only a concurrency check. Never take
+                # the decision amount from POST. Older clients only saw budget.
+                reviewed = request.POST.get('reviewed_amount', format(req.budget_amount, '.2f'))
+                if reviewed != format(amount, '.2f'):
+                    raise ValueError(_("Le montant a changé. Vérifiez-le avant de valider à nouveau."))
+                req.admin_validated_price = amount
                 req.save(update_fields=['admin_validated_price'])
                 transition(
                     req, 'PLATFORM_NOTE_GENERATED', request.user,
-                    notes='Budget validé par finance')
+                    notes=f'Budget validé par finance : {amount:.2f} DA')
                 messages.success(request, f"Budget validé pour {req.display_id}.")
             elif action == 'reject':
                 reason = request.POST.get('reason', '').strip()
