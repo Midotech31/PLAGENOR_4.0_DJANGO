@@ -2180,8 +2180,6 @@ a:has(.service-card):hover .service-card,
         text-overflow: ellipsis;
     }
     .topbar-search { display: none; }
-    /* The account menu and sidebar both contain the sign-out action. */
-    .topbar .topbar-logout { display: none; }
     /* Keep dropdowns inside the viewport. */
     .topbar-menu { position: static; }
     .notif-dropdown,
@@ -2264,7 +2262,6 @@ a:has(.service-card):hover .service-card,
     height: 14px;
 }
 
-
 /* Keep the page title readable alongside all three languages. */
 @media (max-width: 560px) {
     .topbar {
@@ -2275,6 +2272,7 @@ a:has(.service-card):hover .service-card,
     }
     .topbar-left { display: contents; }
     .topbar-right { gap: 2px; }
+    .topbar .topbar-logout { padding-inline: 7px; min-height: 32px; }
     .topbar-title {
         order: 1;
         flex: 0 0 100%;
