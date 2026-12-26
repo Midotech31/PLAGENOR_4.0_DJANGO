@@ -2179,10 +2179,9 @@ a:has(.service-card):hover .service-card,
         overflow: hidden;
         text-overflow: ellipsis;
     }
-    /* Search + the standalone logout button are redundant on mobile
-       (logout also lives in the profile dropdown) — hide to save space. */
     .topbar-search { display: none; }
-    .topbar-logout { display: none; }
+    /* The account menu and sidebar both contain the sign-out action. */
+    .topbar .topbar-logout { display: none; }
     /* Keep dropdowns inside the viewport. */
     .topbar-menu { position: static; }
     .notif-dropdown,
@@ -2263,6 +2262,27 @@ a:has(.service-card):hover .service-card,
 .sidebar-logout-btn svg {
     width: 14px;
     height: 14px;
+}
+
+
+/* Keep the page title readable alongside all three languages. */
+@media (max-width: 560px) {
+    .topbar {
+        height: auto;
+        flex-wrap: wrap;
+        gap: 0;
+        padding: 4px 10px 8px;
+    }
+    .topbar-left { display: contents; }
+    .topbar-right { gap: 2px; }
+    .topbar-title {
+        order: 1;
+        flex: 0 0 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.35;
+        margin: 0;
+    }
 }
 
 /* --- Topbar Action Buttons (Language / Logout) --- */
