@@ -788,6 +788,10 @@ def adjust_cost(request, pk):
             return HttpResponseForbidden()
         if req.channel == 'IBTIKAR' and IbtikarSubmission.objects.filter(request=req).exists():
             return redirect('ibtikar:staff', pk=req.pk)
+        # A finance decision may have committed while the Ops form was open.
+        # Only legacy requests under financial review expose this adjustment.
+        if req.channel == 'IBTIKAR' and req.status != 'VALIDATION_FINANCE':
+            return HttpResponseForbidden(_("Cette demande n’est plus en attente de validation financière."))
         if req.channel == 'GENOCLAB' and req.status not in ('REQUEST_CREATED', 'QUOTE_DRAFT', 'QUOTE_REJECTED_BY_CLIENT'):
             return HttpResponseForbidden('Le devis émis est verrouillé.')
         old_price = req.admin_validated_price

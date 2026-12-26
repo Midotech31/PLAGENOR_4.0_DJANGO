@@ -101,3 +101,27 @@ class FinanceEvidenceTests(TestCase):
         self.assertContains(page, 'MANY-00')
         self.assertNotContains(page, 'MANY-20')
         self.assertContains(page, 'tab=history&amp;gap_page=1')
+
+    def test_late_adjustment_cannot_replace_finance_decision(self):
+        req = self.dossier('LATE-COST', Decimal('80.05'))
+        self.approve(req, reviewed_amount='80.05')
+        self.assertEqual(req.status, 'PLATFORM_NOTE_GENERATED')
+        self.client.force_login(self.ops)
+        response = self.client.post(reverse('dashboard:admin_adjust_cost', args=[req.pk]), {
+            'admin_price': '72.35', 'cost_justification': 'Correction fictive tardive',
+        })
+        req.refresh_from_db()
+        self.assertEqual(req.admin_validated_price, Decimal('80.05'))
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(req.budget_amount, Decimal('100.15'))
+        self.assertEqual(req.history.get().actor, self.finance)
+
+    def test_receipt_pending_cannot_be_repriced_by_old_ops_form(self):
+        req = self.dossier('SENT-COST', Decimal('80.05'), status='SENT_TO_REQUESTER')
+        self.client.force_login(self.ops)
+        self.client.post(reverse('dashboard:admin_adjust_cost', args=[req.pk]), {
+            'admin_price': '72.35', 'cost_justification': 'Correction fictive tardive',
+        })
+        req.refresh_from_db()
+        self.assertEqual(req.admin_validated_price, Decimal('80.05'))
+        self.assertFalse(req.history.exists())
