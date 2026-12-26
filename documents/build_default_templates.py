@@ -88,7 +88,7 @@ def build_platform_note_template() -> Path:
     ])
     add_section_heading(doc, 'Décompte budgétaire IBTIKAR', theme=PLAGENOR_THEME)
     _kv_table(doc, [
-        ('Budget annuel par étudiant', '200 000 DA'),
+        ('Budget annuel par étudiant', 'À confirmer selon la décision applicable'),
         ('Montant de cette prestation', '{{BUDGET_AMOUNT}}'),
         ('Solde IBTIKAR déclaré', '{{IBTIKAR_BALANCE}}'),
     ])

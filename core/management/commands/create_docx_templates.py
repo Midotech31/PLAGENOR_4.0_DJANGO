@@ -118,7 +118,8 @@ class Command(BaseCommand):
         doc.add_paragraph('')
 
         doc.add_heading('Déduction budgétaire', level=2)
-        doc.add_paragraph('Montant: {{BUDGET_AMOUNT}} / 200 000 DA')
+        doc.add_paragraph('Budget annuel par étudiant : À confirmer selon la décision applicable')
+        doc.add_paragraph('Montant: {{BUDGET_AMOUNT}}')
 
         doc.add_paragraph('')
         sig = doc.add_paragraph('Visa de la plateforme: ________________________')
