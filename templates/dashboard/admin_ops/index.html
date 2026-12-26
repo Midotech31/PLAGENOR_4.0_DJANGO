@@ -92,13 +92,13 @@
                                     <span class="text-muted text-sm">{% trans "Coût estimé" %}:</span>
                                     <strong>{{ req.budget_amount|default:req.quote_amount|default:0 }} DA</strong>
                                 </div>
-                                {% if req.admin_validated_price %}
+                                {% if req.admin_validated_price != None %}
                                 <div>
                                     <span class="text-muted text-sm">{% trans "Coût validé" %}:</span>
                                     <strong style="color:#059669;">{{ req.admin_validated_price }} DA</strong>
                                 </div>
                                 {% endif %}
-                                {% if req.channel == 'IBTIKAR' and req.declared_ibtikar_balance %}
+                                {% if req.channel == 'IBTIKAR' and req.declared_ibtikar_balance != None %}
                                 <div>
                                     <span class="text-muted text-sm">{% trans "Solde IBTIKAR déclaré" %}:</span>
                                     <strong>{{ req.declared_ibtikar_balance }} DA</strong>
