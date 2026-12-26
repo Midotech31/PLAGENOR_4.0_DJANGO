@@ -11,7 +11,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <title>{% block title %}{% trans "PLAGENOR 4.0" %}{% endblock %}</title>
     <link rel="icon" type="image/svg+xml" href="{% static 'icons/favicon.svg' %}">
-    <link rel="stylesheet" href="{% static 'css/main.css' %}?v=12">
+    <link rel="stylesheet" href="{% static 'css/main.css' %}?v=14">
     <script src="{% static 'vendor/htmx-1.9.12.min.js' %}"></script>
     <script src="{% static 'js/alpine-components.js' %}?v=1" defer></script>
     <script src="{% static 'vendor/alpine-csp-3.17.4.min.js' %}" defer></script>
@@ -20,7 +20,7 @@
 <body>
     <a href="#main-content" class="skip-link">{% trans "Aller au contenu principal" %}</a>
     {% include 'includes/sidebar.html' %}
-    <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
+    <div class="sidebar-overlay" aria-hidden="true"></div>
 
     <div class="main-content">
         {% include 'includes/topbar.html' %}
@@ -61,7 +61,7 @@
     {% include "includes/js_translations.html" %}
     <script src="{% static 'js/password-visibility.js' %}?v=1"></script>
     <script src="{% static 'js/service-form.js' %}"></script>
-    <script src="{% static 'js/app.js' %}?v=3"></script>
+    <script src="{% static 'js/app.js' %}?v=4"></script>
     <script src="{% static 'js/cost-calculator.js' %}?v=3"></script>
     <script src="{% static 'js/form-validation.js' %}?v=2"></script>
     {% block extra_js %}{% endblock %}

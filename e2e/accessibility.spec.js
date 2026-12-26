@@ -129,6 +129,31 @@ for (const [lang, name, option, heading] of [
     const fragment = await page.request.get('/dashboard/api/service-form/EGTP-IMT/');
     expect(await fragment.text()).toMatch(new RegExp(`value="Simple"[^>]*>${option}</option>`));
     await login(page, 'client');
+    const initialSize = page.viewportSize();
+    await page.setViewportSize({width: 768, height: 1024});
+    const drawer = page.locator('#sidebar');
+    const toggle = page.locator('.topbar-hamburger');
+    const close = drawer.locator('.sidebar-close');
+    await expect(drawer).toHaveJSProperty('inert', true);
+    await toggle.click();
+    await expect(close).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Shift+Tab');
+    await expect(drawer.locator('button').last()).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(close).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(toggle).toBeFocused();
+    await expect(drawer).not.toBeInViewport();
+    await toggle.click();
+    await close.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(drawer).not.toBeInViewport();
+    await toggle.click();
+    await page.setViewportSize({width: 1024, height: 768});
+    await expect(drawer).toHaveJSProperty('inert', false);
+    await expect(page.locator('.main-content')).toHaveJSProperty('inert', false);
+    await page.setViewportSize(initialSize);
     // Use the visible topbar switcher; the first copy is in the closed mobile sidebar.
     const menu = page.locator('.topbar-hamburger');
     if (await menu.isVisible()) {
