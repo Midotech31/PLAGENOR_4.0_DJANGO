@@ -2109,6 +2109,18 @@ a:has(.service-card):hover .service-card,
 /* ============================================================
    Sidebar Mobile Overlay
    ============================================================ */
+.sidebar-close { display: none; }
+@media (max-width: 768px) {
+    .sidebar .sidebar-brand { position: relative; padding-inline-end: 54px; }
+    .sidebar-close {
+        position: absolute; inset-inline-end: 6px; top: 10px;
+        display: grid; place-items: center; width: 44px; height: 44px;
+        color: white; background: transparent; border: 0;
+        cursor: pointer; font-size: 26px; line-height: 1;
+    }
+    .sidebar-close:focus-visible { outline: 2px solid white; outline-offset: -3px; }
+}
+
 .sidebar-overlay {
     display: none;
     position: fixed;
