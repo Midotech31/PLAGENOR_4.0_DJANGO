@@ -1,0 +1,26 @@
+name: 'PLAGENOR - EXERCICE sauvegarde 2612 PR91'
+on:
+  push:
+    branches: ['qa/alerte-2612-91']
+    paths: ['.github/workflows/qa-alerte-2612.yml']
+permissions: {}
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Exercice de notification sans accès aux données
+        run: |
+          echo "EXERCICE sans accès à la production : absence simulée du reçu." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+  report-failure:
+    needs: simulation
+    if: ${{ always() && needs.simulation.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Signaler le défaut simulé
+        run: |
+          echo "::error title=EXERCICE PLAGENOR::Sauvegarde fictive non confirmée. Pas d’incident réel."
+          echo "EXERCICE — vérifier la réception dans GitHub Notifications. Aucune sauvegarde de production sollicitée." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
