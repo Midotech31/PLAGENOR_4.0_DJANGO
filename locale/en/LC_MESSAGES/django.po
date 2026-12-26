@@ -8465,3 +8465,42 @@ msgstr "Open reservations + opening balance"
 
 msgid "Facultatif"
 msgstr "Optional"
+
+msgid "Cette demande n’est plus en attente de validation financière."
+msgstr "This request is no longer awaiting financial approval."
+
+msgid "Le montant a changé. Vérifiez-le avant de valider à nouveau."
+msgstr "The amount has changed. Review it before approving again."
+
+msgid "Montant à valider"
+msgstr "Amount for approval"
+
+msgid "Budgets des demandes IBTIKAR terminées"
+msgstr "Budgets for completed IBTIKAR requests"
+
+msgid "Rapprochement des débits IBTIKAR"
+msgstr "IBTIKAR debit reconciliation"
+
+msgid "Ces montants proviennent des confirmations de réception. Une donnée absente ne prouve ni un débit nul ni une exonération."
+msgstr "These amounts come from receipt confirmations. Missing data does not mean a zero debit or an exemption."
+
+msgid "Débits documentés"
+msgstr "Documented debits"
+
+msgid "Écart sur les montants connus"
+msgstr "Shortfall on known amounts"
+
+msgid "Débit indéterminé"
+msgstr "Unknown debit"
+
+msgid "Demandes terminées sans décompte chiffré"
+msgstr "Completed requests without a recorded breakdown"
+
+msgid "Montant attendu"
+msgstr "Expected amount"
+
+msgid "Montant débité"
+msgstr "Amount debited"
+
+msgid "Aucune anomalie dans les décomptes enregistrés."
+msgstr "No discrepancies in recorded settlements."

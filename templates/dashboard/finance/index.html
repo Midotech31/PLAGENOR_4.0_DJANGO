@@ -46,12 +46,13 @@
                     </div>
                     <div class="data-card-row text-sm text-muted">
                         <span>{{ req.requester.get_full_name|default:"—" }} &middot; {{ req.service.name|default:"—" }}</span>
-                        <span>{% trans "Budget" %}: {{ req.budget_amount }} DA &middot; {% trans "Solde déclaré" %}: {{ req.declared_ibtikar_balance }} DA</span>
+                        <span>{% trans "Montant à valider" %}: <bdi>{{ req.review_amount|floatformat:2 }} DA</bdi> &middot; {% trans "Solde déclaré" %}: {{ req.declared_ibtikar_balance }} DA</span>
                     </div>
                     <div class="data-card-row mt-2" style="gap: 0.5rem;">
                         <form method="post" action="{% url 'dashboard:finance_validate' req.pk %}" style="display:inline;">
                             {% csrf_token %}
                             <input type="hidden" name="action" value="approve">
+                            <input type="hidden" name="reviewed_amount" value="{{ req.review_amount|floatformat:'2u' }}">
                             <button type="submit" class="btn btn-sm btn-primary">{% trans "Approuver" %}</button>
                         </form>
                         <form method="post" action="{% url 'dashboard:finance_validate' req.pk %}" style="display:inline;" x-data="{show: false}">
@@ -157,7 +158,7 @@
             <div class="card-body">
                 <div class="grid-2">
                     <div class="data-card">
-                        <div class="data-card-row"><strong>{% trans "IBTIKAR complétés" %}</strong><span>{{ completed_ibtikar|floatformat:2 }} DA</span></div>
+                        <div class="data-card-row"><strong>{% trans "Budgets des demandes IBTIKAR terminées" %}</strong><span>{{ completed_ibtikar|floatformat:2 }} DA</span></div>
                     </div>
                     <div class="data-card">
                         <div class="data-card-row"><strong>{% trans "GenoClab / OHB complétés" %}</strong><span>{{ completed_genoclab|floatformat:2 }} DA</span></div>
@@ -169,6 +170,56 @@
 
     <!-- History -->
     <div x-show="tab === 'history'">
+        <section class="card mb-4" aria-labelledby="review-title">
+            <div class="card-header">
+                <h3 id="review-title">{% trans "Rapprochement des débits IBTIKAR" %}</h3>
+            </div>
+            <div class="card-body">
+                <p>{% trans "Ces montants proviennent des confirmations de réception. Une donnée absente ne prouve ni un débit nul ni une exonération." %}</p>
+                <dl class="data-card">
+                    <div class="data-card-row">
+                        <dt>{% trans "Débits documentés" %}</dt>
+                        <dd><bdi>{{ settlements.applied|floatformat:"2"|default:"—" }} DA</bdi></dd>
+                    </div>
+                    <div class="data-card-row">
+                        <dt>{% trans "Écart sur les montants connus" %}</dt>
+                        <dd><bdi>{{ settlements.shortfall|floatformat:"2"|default:"—" }} DA</bdi></dd>
+                    </div>
+                    <div class="data-card-row">
+                        <dt>{% trans "Débit indéterminé" %}</dt>
+                        <dd>{{ settlements.unknown }}</dd>
+                    </div>
+                    <div class="data-card-row">
+                        <dt>{% trans "Demandes terminées sans décompte chiffré" %}</dt>
+                        <dd>{{ settlements.unrecorded }}</dd>
+                    </div>
+                </dl>
+                {% for entry in gaps %}
+                <article class="data-card mt-2">
+                    <div class="data-card-row">
+                        <strong><bdi>{{ entry.request__display_id }}</bdi></strong>
+                        <time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"SHORT_DATE_FORMAT" }}</time>
+                    </div>
+                    <div class="data-card-row">
+                        <span>{% trans "Montant attendu" %} : <bdi>{{ entry.ibtikar_expected|floatformat:2 }} DA</bdi></span>
+                        <span>{% trans "Montant débité" %} : {% if entry.ibtikar_applied == None %}{% trans "Indéterminé" %}{% else %}<bdi>{{ entry.ibtikar_applied|floatformat:2 }} DA</bdi>{% endif %}</span>
+                    </div>
+                    {% if entry.difference != None %}
+                    <strong>{% trans "Écart à vérifier" %} : <bdi>{{ entry.difference|floatformat:2 }} DA</bdi></strong>
+                    {% endif %}
+                </article>
+                {% empty %}
+                <p>{% trans "Aucune anomalie dans les décomptes enregistrés." %}</p>
+                {% endfor %}
+                {% if gaps.has_other_pages %}
+                <nav class="data-card-row mt-2" aria-labelledby="review-title">
+                    {% if gaps.has_previous %}<a class="btn btn-outline" href="?tab=history&amp;gap_page={{ gaps.previous_page_number }}#review-title">{% trans "Précédent" %}</a>{% endif %}
+                    <bdi>{{ gaps.number }} / {{ gaps.paginator.num_pages }}</bdi>
+                    {% if gaps.has_next %}<a class="btn btn-outline" href="?tab=history&amp;gap_page={{ gaps.next_page_number }}#review-title">{% trans "Suivant" %}</a>{% endif %}
+                </nav>
+                {% endif %}
+            </div>
+        </section>
         <div class="card">
             <div class="card-header"><h3>{% trans "Historique financier" %}</h3></div>
             <div class="card-body">

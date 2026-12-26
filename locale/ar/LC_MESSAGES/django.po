@@ -8389,3 +8389,42 @@ msgstr "الحجوزات المفتوحة + الرصيد الافتتاحي"
 
 msgid "Facultatif"
 msgstr "اختياري"
+
+msgid "Cette demande n’est plus en attente de validation financière."
+msgstr "لم يعد هذا الطلب بانتظار المصادقة المالية."
+
+msgid "Le montant a changé. Vérifiez-le avant de valider à nouveau."
+msgstr "تغيّر المبلغ. راجعه قبل إعادة المصادقة."
+
+msgid "Montant à valider"
+msgstr "المبلغ المطلوب اعتماده"
+
+msgid "Budgets des demandes IBTIKAR terminées"
+msgstr "ميزانيات طلبات ابتكار المكتملة"
+
+msgid "Rapprochement des débits IBTIKAR"
+msgstr "مطابقة المبالغ المخصومة من رصيد ابتكار"
+
+msgid "Ces montants proviennent des confirmations de réception. Une donnée absente ne prouve ni un débit nul ni une exonération."
+msgstr "تستند هذه المبالغ إلى تأكيدات الاستلام. غياب البيانات لا يعني أن المبلغ المخصوم صفر أو أن هناك إعفاءً."
+
+msgid "Débits documentés"
+msgstr "المبالغ المخصومة الموثقة"
+
+msgid "Écart sur les montants connus"
+msgstr "الفارق في المبالغ المعلومة"
+
+msgid "Débit indéterminé"
+msgstr "خصم غير محدد"
+
+msgid "Demandes terminées sans décompte chiffré"
+msgstr "طلبات مكتملة دون كشف مالي مفصّل"
+
+msgid "Montant attendu"
+msgstr "المبلغ المتوقع"
+
+msgid "Montant débité"
+msgstr "المبلغ المخصوم"
+
+msgid "Aucune anomalie dans les décomptes enregistrés."
+msgstr "لا فروق في الكشوف المسجّلة."

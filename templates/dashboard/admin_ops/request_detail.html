@@ -167,13 +167,13 @@
                 {% if req.quote_amount %}
                 <div class="data-card-row"><span class="text-muted">{% trans "Montant du devis" %}</span><strong>{{ req.quote_amount }} DA</strong></div>
                 {% endif %}
-                {% if req.admin_validated_price %}
+                {% if req.admin_validated_price != None %}
                 <div class="data-card-row"><span class="text-muted">{% trans "Prix validé par admin" %}</span><strong style="color:#059669;">{{ req.admin_validated_price }} DA</strong></div>
                 {% endif %}
                 {% if req.declared_ibtikar_balance %}
                 <div class="data-card-row"><span class="text-muted">{% trans "Solde IBTIKAR déclaré" %}</span><strong>{{ req.declared_ibtikar_balance }} DA</strong></div>
                 {% endif %}
-                {% if not req.budget_amount and not req.quote_amount and not req.admin_validated_price %}
+                {% if not req.budget_amount and not req.quote_amount and req.admin_validated_price == None %}
                 <div class="text-muted">{% trans "Aucune information financière." %}</div>
                 {% endif %}
 
