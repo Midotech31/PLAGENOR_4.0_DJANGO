@@ -16,7 +16,7 @@ from .biobank import _fingerprint, biobank_scope, sample_action, source_samples
 from .catalog import convert_quantity
 from .common import Conflict, assign, audit, check_version, lock_tree, snapshot
 from .links import lock_request, request_scope, require_new_operation, require_request
-from .stock import _key, fefo, release_stock, remove_stock, reserve_stock, stock_quantity, usable_filter
+from .stock import _key, fefo_for_articles, release_stock, remove_stock, reserve_stock, stock_quantity, usable_filter
 
 
 def _assign_fields(instance, values, allowed):
@@ -169,29 +169,47 @@ def create_run(user, *, request, profile, code, name, sample_count, planned_on,
 
 def reservation_proposal(user, run):
     require_request(user, run.request)
-    proposal, shortages = [], []
-    # Recalled, blocked and expired allocations still exist in the ledger but
-    # cannot cover demand. Match the free stock filter used by FEFO.
+    # A recalled or expired reservation remains in the ledger but cannot cover demand.
     usable_containers = StockContainer.objects.filter(usable_filter())
-    for requirement in run.requirements.select_related('article__base_unit').all():
-        already = sum(StockReservation.objects.filter(
-            run_allocation__requirement=requirement, container__in=usable_containers,
-        ).values_list('remaining', flat=True), Decimal(0))
-        needed = max(Decimal(0), requirement.quantity - already)
-        if not needed:
-            continue
-        for container in fefo(user, requirement.article):
-            amount = min(needed, container.quantity-container.reserved)
-            if amount > 0:
-                proposal.append({'requirement': str(requirement.pk), 'container': str(container.pk),
-                    'article': requirement.article.code, 'label': container.code, 'quantity': str(amount),
-                    'unit': requirement.unit.code, 'location': str(container.location),
-                    'expires_on': str(container.stock_expiry) if container.stock_expiry else None})
-                needed -= amount
-            if needed == 0:
-                break
-        if needed > 0:
-            shortages.append({'requirement': str(requirement.pk), 'article': requirement.article.code, 'quantity': str(needed), 'unit': requirement.unit.code})
+    reservations = StockReservation.objects.filter(
+        run_allocation__requirement__run=run, container__in=usable_containers, remaining__gt=0,
+    ).values_list('run_allocation__requirement_id', 'remaining')
+    reserved = {}
+    for pk, remaining in reservations.iterator():
+        reserved[pk] = reserved.get(pk, Decimal(0)) + remaining
+
+    # One requirement per article. Preserve requirement order and the FEFO order
+    # within each article, retaining only the containers needed in the proposal.
+    requirements = list(run.requirements.select_related('article', 'unit'))
+    needed = {row.article_id: row.quantity - reserved.get(row.pk, Decimal(0)) for row in requirements}
+    pending = {pk for pk, amount in needed.items() if amount > 0}
+    chosen = {}
+    if pending:
+        candidates = fefo_for_articles(user, pending).only(
+            'lot__article_id', 'location__name', 'location__name_en', 'location__name_ar',
+            'code', 'quantity', 'reserved')
+        for container in candidates.iterator(chunk_size=250):
+            article_id = container.lot.article_id
+            if article_id not in pending:
+                continue
+            amount = min(needed[article_id], container.quantity - container.reserved)
+            chosen.setdefault(article_id, []).append((container, amount))
+            needed[article_id] -= amount
+            if needed[article_id] == 0:
+                pending.remove(article_id)
+                if not pending:
+                    break
+
+    proposal, shortages = [], []
+    for requirement in requirements:
+        info = {'requirement': str(requirement.pk), 'article': requirement.article.code,
+                'unit': requirement.unit.code}
+        for container, amount in chosen.get(requirement.article_id, ()):
+            proposal.append({**info, 'container': str(container.pk), 'label': container.code,
+                'quantity': str(amount), 'location': str(container.location),
+                'expires_on': str(container.stock_expiry) if container.stock_expiry else None})
+        if needed[requirement.article_id] > 0:
+            shortages.append({**info, 'quantity': str(needed[requirement.article_id])})
     return {'allocations': proposal, 'shortages': shortages}
 
 

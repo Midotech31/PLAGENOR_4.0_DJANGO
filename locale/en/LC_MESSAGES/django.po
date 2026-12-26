@@ -8387,3 +8387,81 @@ msgstr "Request payment"
 
 msgid "Ajustement tarifaire enregistré."
 msgstr "Price adjustment recorded."
+
+msgid "Une facture active doit être émise avant cette étape."
+msgstr "An active invoice must be issued before this step."
+
+msgid "Affectation indisponible à cette étape."
+msgstr "Assignment is unavailable at this stage."
+
+msgid "Éligible"
+msgstr "Eligible"
+
+msgid "Archivée"
+msgstr "Archived"
+
+msgid "Code de série"
+msgstr "Run code"
+
+msgid "Méthode et version"
+msgstr "Method and version"
+
+msgid "Référence des données brutes ou du manifeste"
+msgstr "Raw data or manifest reference"
+
+msgid "SHA-256 des données brutes ou du manifeste"
+msgstr "Raw data or manifest SHA-256"
+
+msgid "Référence et version de l’interprétation"
+msgstr "Interpretation reference and version"
+
+msgid "SHA-256 de l’interprétation"
+msgstr "Interpretation SHA-256"
+
+msgid "Référence de signature, si disponible"
+msgstr "Signature reference, if available"
+
+msgid "Motif en cas de correction"
+msgstr "Reason for correction"
+
+msgid "Traçabilité du rapport"
+msgstr "Report traceability"
+
+msgid "Références déclarées, sans vérification de la signature ni validation scientifique automatique."
+msgstr "Declared references. Signature and scientific approval are not verified automatically."
+
+msgid "Si vous renseignez cette section, complétez les six premiers champs. Utilisez des codes internes sans données nominatives."
+msgstr "If you use this section, complete the first six fields. Use internal codes without personal data."
+
+msgid "Aucune annexe de traçabilité fournie pour cette version."
+msgstr "No traceability annex supplied for this version."
+
+msgid "Référence en double."
+msgstr "Duplicate reference."
+
+msgid "Complétez les références de traçabilité sans espaces en début ou fin."
+msgstr "Enter all traceability references without leading or trailing spaces."
+
+msgid "Chaque empreinte SHA-256 doit comporter 64 caractères hexadécimaux."
+msgstr "Each SHA-256 digest must contain 64 hexadecimal characters."
+
+msgid "Série introuvable, annulée ou non terminée pour cette demande."
+msgstr "Run not found, cancelled or unfinished for this request."
+
+msgid "Précisez le motif de la nouvelle version."
+msgstr "Provide a reason for the new version."
+
+msgid "Intégrité du rapport non vérifiée."
+msgstr "Report integrity not verified."
+
+msgid "Rapport indisponible ou modifié. Vérifiez la version avant de poursuivre."
+msgstr "Report unavailable or changed. Check the version before proceeding."
+
+msgid "Le rapport a changé. Rechargez la page avant de poursuivre."
+msgstr "The report has changed. Reload the page before proceeding."
+
+msgid "Réservations ouvertes + solde initial"
+msgstr "Open reservations + opening balance"
+
+msgid "Facultatif"
+msgstr "Optional"

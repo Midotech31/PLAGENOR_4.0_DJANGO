@@ -813,8 +813,12 @@ class EndToEndPipelineTests(TestCase):
             'APPOINTMENT_PROPOSED': ('appointment_date', timezone.localdate()),
             'ORDER_UPLOADED': ('order_file', 'orders/test-order.pdf'),
             'PAYMENT_PROOF_UPLOADED': ('payment_receipt_file', 'payments/test-proof.pdf'),
-            'REPORT_UPLOADED': ('report_file', 'reports/test-report.pdf'),
         }
+        if to == 'REPORT_UPLOADED':
+            from tempfile import TemporaryDirectory
+            directory = self.enterContext(TemporaryDirectory())
+            self.enterContext(override_settings(MEDIA_ROOT=directory))
+            req.report_file.save('test-report.pdf', SimpleUploadedFile('test-report.pdf', valid_pdf_bytes()))
         if to in prerequisites:
             field, value = prerequisites[to]
             setattr(req, field, value)
@@ -1300,6 +1304,8 @@ class DatabaseBackupPrimitiveTests(SimpleTestCase):
         restore_command = run.call_args_list[1].args[0]
         self.assertIn('--clean', restore_command)
         self.assertIn('--if-exists', restore_command)
+        self.assertIn('--single-transaction', restore_command)
+        self.assertIn('--exit-on-error', restore_command)
         self.assertEqual(run.call_args_list[1].kwargs['env']['PGPASSWORD'], 'secret')
 
     def test_postgres_validation_reports_missing_tool_and_invalid_dump(self):

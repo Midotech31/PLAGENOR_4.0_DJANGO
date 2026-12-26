@@ -4,16 +4,17 @@ from django.shortcuts import render, get_object_or_404, redirect
 from dashboard.utils import redirect_back, redirect_to_detail, safe_int, safe_float
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Avg, Count, Prefetch, Sum, Q
+from django.db.models import Avg, Count, Exists, OuterRef, Prefetch, Sum, Q
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
-from accounts.models import MemberProfile, Cheer, PointsHistory
+from accounts.models import MemberProfile, Cheer, PointsHistory, User
 from core.models import Request, RequestHistory, RequestComment, Invoice
-from core.workflow import get_allowed_transitions, transition
+from core.workflow import document_blocker, get_allowed_transitions, transition
 from core.assignment import (INITIAL_ASSIGNMENT, assignment_mode, get_assignment_candidates,
                              get_recommended_members, member_ineligibility_reasons)
 from core.registry import get_service_def
+from core.report_integrity import current_report_trace
 from core.pricing import calculate_price
 from core.exceptions import (
     InvalidTransitionError, AuthorizationError, FinancialValidationError,
@@ -80,11 +81,18 @@ def index(request):
         | Q(channel='GENOCLAB', status=INITIAL_ASSIGNMENT['GENOCLAB'])
         | Q(status='ASSIGNED', assigned_to__isnull=True),
         archived=False,
-    ).select_related('service', 'requester').order_by('-created_at')
+    ).select_related('service', 'requester', 'ibtikar_form').defer(
+        'ibtikar_form__schema', 'ibtikar_form__applicant', 'ibtikar_form__samples',
+        'ibtikar_form__parameters', 'ibtikar_form__legacy_data',
+    ).annotate(
+        has_active_invoice=Exists(Invoice.objects.filter(request_id=OuterRef('pk'), cancelled_at__isnull=True)),
+    ).order_by('-created_at')
     assignment_members = list(MemberProfile.objects.select_related('user').prefetch_related('techniques').order_by(
         'user__last_name', 'user__first_name', 'pk'))
     for req in assignable_requests:
-        req.assignment_candidates = get_assignment_candidates(req.service, members=assignment_members, current_request=req)
+        req.assignment_blocker = document_blocker(req, 'ASSIGNED') if assignment_mode(req) == 'initial' else None
+        req.assignment_candidates = [] if req.assignment_blocker else get_assignment_candidates(
+            req.service, members=assignment_members, current_request=req)
         req.has_eligible_candidates = any(not candidate['reasons'] for candidate in req.assignment_candidates)
 
     # Requests needing report review
@@ -218,6 +226,7 @@ def request_detail(request, pk):
         yaml_def = get_service_def(req.service.code)
 
     mode = assignment_mode(req)
+    assignment_blocker = document_blocker(req, 'ASSIGNED') if mode == 'initial' else None
     assignment_candidates = get_assignment_candidates(
         req.service, None if mode == 'initial' else req.assigned_to_id, current_request=req) if mode else []
     context = {
@@ -230,8 +239,14 @@ def request_detail(request, pk):
         'available_members': MemberProfile.objects.filter(
             available=True, user__role='MEMBER', user__is_active=True).select_related('user'),
         'assignment_candidates': assignment_candidates,
+        'assignment_blocker': assignment_blocker,
+        # A legacy MEMBER can be absent from every selector if its profile is missing.
+        # Only account administrators already have access to the user directory.
+        'missing_profiles': User.objects.filter(role='MEMBER', member_profile__isnull=True).only(
+            'pk', 'first_name', 'last_name').order_by('pk')
+            if mode and request.user.role == 'SUPER_ADMIN' else (),
         'has_eligible_candidates': any(not candidate['reasons'] for candidate in assignment_candidates),
-        'can_assign': mode in ('initial', 'replacement'),
+        'can_assign': mode in ('initial', 'replacement') and not assignment_blocker,
         'status_choices': Request.STATUS_CHOICES,
         'now': timezone.now(),
         'can_reassign_active': mode == 'reassignment',
@@ -251,13 +266,18 @@ def transition_request(request, pk):
     to_status = request.POST.get('to_status', '')
     if to_status == 'REPORT_UPLOADED' or (to_status == 'COMPLETED' and req.requester_id):
         return HttpResponseForbidden()
+    if to_status == 'REPORT_VALIDATED' or (to_status == 'ANALYSIS_STARTED' and (
+            req.status == 'REPORT_UPLOADED' or request.POST.get('report_key'))):
+        # Keep the annex visible when reviewing, including from older tabs.
+        return redirect('dashboard:admin_report_review', pk=req.pk)
     # A legacy pre-filled FK does not establish present eligibility.
     if to_status == 'ASSIGNED':
         messages.error(request, _('Utilisez le formulaire d’affectation pour choisir un analyste.'))
         return redirect_to_detail(request, req, 'dashboard:admin_ops')
     notes = request.POST.get('notes', '')
     try:
-        transition(req, to_status, request.user, notes=notes)
+        transition(req, to_status, request.user, notes=notes,
+                   report_key=request.POST.get('report_key', ''))
         messages.success(request, f"Demande {req.display_id} transférée vers {to_status}.")
     except (InvalidTransitionError, AuthorizationError, ValueError) as e:
         messages.error(request, str(e))
@@ -694,7 +714,8 @@ def report_review(request, pk):
         action = request.POST.get('action', '')
         if action == 'validate':
             try:
-                transition(req, 'REPORT_VALIDATED', request.user, notes='Rapport validé par admin')
+                transition(req, 'REPORT_VALIDATED', request.user, notes='Rapport validé par admin',
+                           report_key=request.POST.get('report_key', ''))
                 messages.success(request, f"Rapport {req.display_id} validé.")
             except (InvalidTransitionError, AuthorizationError, ValueError) as e:
                 messages.error(request, str(e))
@@ -703,11 +724,16 @@ def report_review(request, pk):
             try:
                 with transaction.atomic():
                     req = get_object_or_404(Request.objects.select_for_update(), pk=pk)
+                    if (req.report_file and req.report_file.name.startswith('reports/v2-')
+                            and not revision_notes.strip()):
+                        messages.error(request, _('Indiquez les corrections nécessaires...'))
+                        return redirect('dashboard:admin_report_review', pk=req.pk)
                     req.admin_revision_notes = revision_notes
                     req.save(update_fields=['admin_revision_notes'])
                     transition(
                         req, 'ANALYSIS_STARTED', request.user,
-                        notes=f"Rapport renvoyé pour révision. {revision_notes}".strip()
+                        notes=f"Rapport renvoyé pour révision. {revision_notes}".strip(),
+                        report_key=request.POST.get('report_key', ''),
                     )
                     # Notify the assigned analyst about the revision
                     if req.assigned_to:
@@ -723,6 +749,8 @@ def report_review(request, pk):
         return redirect_to_detail(request, req, 'dashboard:admin_ops')
     allowed = get_allowed_transitions(req)
     return render(request, 'dashboard/admin_ops/report_review.html', {
+        'report_trace': current_report_trace(req),
+        'revision_required': req.report_file and req.report_file.name.startswith('reports/v2-'),
         'req': req,
         'allowed_transitions': allowed,
     })

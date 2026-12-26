@@ -9,7 +9,8 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Optional
 
 from django.conf import settings
-from django.db.models import Count, Sum, Q
+from django.db import transaction
+from django.db.models import Case, Count, Q, Sum, Value, When
 
 from core.exceptions import BudgetExceededError, FinancialValidationError
 
@@ -231,27 +232,35 @@ def approve_with_budget_override(request_obj, actor, amount: float, justificatio
 # from the request's accepted quote.
 # ═══════════════════════════════════════════════════════════════════════════
 
+def _invoice_channels(**filters):
+    """Count and total both invoice channels in the same statement, including legacy invoices."""
+    from core.models import Invoice
+    ohb = Q(document_snapshot__billing_channel='OHB') | Q(request__billing_channel='OHB')
+    rows = Invoice.objects.filter(cancelled_at__isnull=True, **filters).order_by().values(
+        channel=Case(When(ohb, then=Value('OHB')), default=Value('GENOCLAB'))
+    ).annotate(total=Sum('total_ttc'), count=Count('id'))
+    channels = {key: {'total': Decimal(0), 'count': 0} for key in ('GENOCLAB', 'OHB')}
+    for row in rows:
+        channels[row['channel']] = {'total': row['total'], 'count': row['count']}
+    return channels
+
+
 def get_revenue_summary(billing_channel=None) -> dict:
     """GENOCLAB real revenue from invoices."""
-    from core.models import Invoice
-    invoices = Invoice.objects.filter(cancelled_at__isnull=True)
+    channels = _invoice_channels()
     if billing_channel:
-        ohb = Q(document_snapshot__billing_channel='OHB') | Q(request__billing_channel='OHB')
-        invoices = invoices.filter(ohb) if billing_channel == 'OHB' else invoices.exclude(pk__in=invoices.filter(ohb).values('pk'))
-    agg = invoices.aggregate(total=Sum('total_ttc'), count=Count('id'))
+        row = channels['OHB' if billing_channel == 'OHB' else 'GENOCLAB']
+        return {'total': float(row['total']), 'count': row['count']}
     return {
-        'total': float(agg['total'] or 0),
-        'count': agg['count'],
+        'total': float(sum(row['total'] for row in channels.values())),
+        'count': sum(row['count'] for row in channels.values()),
     }
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# COMBINED DASHBOARD DATA
-# ═══════════════════════════════════════════════════════════════════════════
-
+@transaction.atomic
 def archive_monthly_revenue(month: int = None, year: int = None) -> list:
-    """Archive monthly revenue for both channels."""
-    from core.models import Request, RevenueArchive, Invoice
+    """Publish all three monthly figures together or preserve the previous archive."""
+    from core.models import Request, RevenueArchive
 
     now = datetime.now()
     if month is None:
@@ -259,54 +268,36 @@ def archive_monthly_revenue(month: int = None, year: int = None) -> list:
     if year is None:
         year = now.year if now.month > 1 else now.year - 1
 
-    results = []
-    for channel in ['IBTIKAR', 'GENOCLAB', 'OHB']:
-        if channel == 'IBTIKAR':
-            qs = Request.objects.filter(
-                channel='IBTIKAR',
-                created_at__month=month,
-                created_at__year=year,
-            ).exclude(status__in=REJECTION_STATES)
-            total = float(qs.aggregate(total=Sum('budget_amount'))['total'] or 0)
-            count = qs.count()
-        else:
-            qs = Invoice.objects.filter(
-                cancelled_at__isnull=True,
-                created_at__month=month,
-                created_at__year=year,
-            )
-            ohb = Q(document_snapshot__billing_channel='OHB') | Q(request__billing_channel='OHB')
-            qs = qs.filter(ohb) if channel == 'OHB' else qs.exclude(pk__in=qs.filter(ohb).values('pk'))
-            total = float(qs.aggregate(total=Sum('total_ttc'))['total'] or 0)
-            count = qs.count()
+    period = {'created_at__month': month, 'created_at__year': year}
+    virtual = Request.objects.filter(channel='IBTIKAR', **period).exclude(
+        status__in=REJECTION_STATES).aggregate(total=Sum('budget_amount'), count=Count('id'))
+    channels = {'IBTIKAR': virtual, **_invoice_channels(**period)}
 
-        archive, created = RevenueArchive.objects.update_or_create(
-            month=month,
-            year=year,
-            channel=channel,
-            defaults={
-                'total_revenue': total,
-                'request_count': count,
-            },
+    results = []
+    for channel, row in channels.items():
+        total = row['total'] or Decimal(0)
+        _, created = RevenueArchive.objects.update_or_create(
+            month=month, year=year, channel=channel,
+            defaults={'total_revenue': total, 'request_count': row['count']},
         )
         results.append({
             'channel': channel,
             'month': month,
             'year': year,
-            'total_revenue': total,
-            'request_count': count,
+            'total_revenue': float(total),
+            'request_count': row['count'],
             'created': created,
         })
 
-    logger.info("Revenue archived for %s/%s: %s", month, year, results)
+    transaction.on_commit(lambda: logger.info("Revenue archived for %s/%s", month, year))
     return results
 
 
 def get_budget_dashboard() -> dict:
     """Return symmetric data for both IBTIKAR and GENOCLAB revenue display."""
     ibtikar = get_ibtikar_virtual_revenue()
-    genoclab = get_revenue_summary('GENOCLAB')
-    ohb = get_revenue_summary('OHB')
+    amounts = _invoice_channels()
+    genoclab, ohb = amounts['GENOCLAB'], amounts['OHB']
 
     return {
         'ibtikar': {
@@ -316,9 +307,9 @@ def get_budget_dashboard() -> dict:
             'budget_per_student': settings.IBTIKAR_BUDGET_CAP,
             'label': 'Revenus virtuels IBTIKAR',
         },
-        'ohb': {**ohb, 'label': 'Revenus OHB'},
+        'ohb': {**ohb, 'total': float(ohb['total']), 'label': 'Revenus OHB'},
         'genoclab': {
-            'total': genoclab['total'],
+            'total': float(genoclab['total']),
             'count': genoclab['count'],
             'label': 'Revenus GENOCLAB',
         },

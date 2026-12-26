@@ -6,7 +6,9 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from core.media_paths import canonical_media_path, validate_storage_path
 
+from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from core.report_integrity import verified_report_bytes
 from django.db import transaction
 from django.db.models import F, Q
 from django.http import (
@@ -96,7 +98,10 @@ def _handle_storage_errors(view):
 def _available(req):
     try:
         key = validate_storage_path(default_storage, req.report_file.name)
-        return key.startswith('reports/') and default_storage.exists(key)
+        if not key.startswith('reports/') or not default_storage.exists(key):
+            return False
+        req._checked_report = verified_report_bytes(req)
+        return True
     except BotoCoreError:
         # Some SDK timeouts are also OSError: they are not missing objects.
         raise
@@ -226,13 +231,13 @@ def download_report(request, token):
         return _private(redirect('report_view', token=token))
     from pathlib import PurePosixPath
     extension = PurePosixPath(req.report_file.name).suffix.lower() or '.pdf'
-    return _private(_stream(req.report_file.name, as_attachment=True,
+    return _private(_stream(req.report_file.name, snapshot=req._checked_report, as_attachment=True,
                             filename=f"{req.display_id}_rapport{extension}"))
 
 
-def _stream(key, **kwargs):
+def _stream(key, *, snapshot=None, **kwargs):
     try:
-        handle = default_storage.open(key, 'rb')
+        handle = ContentFile(snapshot, name=key) if snapshot is not None else default_storage.open(key, 'rb')
         try:
             return FileResponse(handle, **kwargs)
         except Exception:
@@ -318,7 +323,7 @@ def protected_report_media(request, path):
             "Veuillez accepter la clause d'auteur et de citation avant de "
             "télécharger le rapport."
         )
-    return _private(_stream(rel))
+    return _private(_stream(rel, snapshot=req._checked_report))
 
 
 # Prefixes anyone may fetch: shown on public pages (login avatars, service

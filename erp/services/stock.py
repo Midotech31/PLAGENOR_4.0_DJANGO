@@ -6,7 +6,7 @@ import uuid
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import DateField, F, Min, OuterRef, Q, Subquery
+from django.db.models import Case, DateField, F, Min, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Coalesce, Least, TruncDate
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -240,10 +240,14 @@ def open_container(user, pk, *, expected, opened_on, reason=''):
 
 
 def fefo(user, article):
+    return fefo_for_articles(user, [article.pk]).select_related('lot__article__base_unit')
+
+
+def fefo_for_articles(user, article_ids):
     receipts = StockReceipt.objects.filter(container_id=OuterRef('pk'), movement__reversal__isnull=True).order_by(
         'received_on', 'pk').values('received_on')[:1]
-    return operational_scope(StockContainer.objects.filter(lot__article=article), user).filter(
-        usable_filter(), quantity__gt=F('reserved')).select_related('lot', 'location', 'lot__article__base_unit').annotate(
+    return operational_scope(StockContainer.objects.filter(lot__article_id__in=article_ids), user).filter(
+        usable_filter(), quantity__gt=F('reserved')).select_related('lot', 'location').annotate(
         fifo_date=Coalesce('fifo_received_on', Subquery(receipts, output_field=DateField()), TruncDate('created_at')),
         stock_expiry=Coalesce(Least('use_by', 'lot__expires_on'), 'use_by', 'lot__expires_on')).order_by(
             F('stock_expiry').asc(nulls_last=True), 'fifo_date', 'created_at', 'code')
@@ -477,14 +481,32 @@ def reverse_stock(user, pk, *, key, reason, _purchase_context=False):
 def reconcile_stock(user, *, queryset=None):
     require_manager(user)
     queryset = queryset if queryset is not None else StockContainer.objects.all()
-    # Read individual decimal values: SQLite SUM can introduce floating-point errors.
+    # A single UNION ALL keeps the three sources at the same read snapshot.
+    # Keep individual decimal values: SQLite SUM can introduce floating-point errors.
+    containers = StockContainer.objects.filter(pk__in=queryset).order_by().values_list(
+        'pk', 'code', 'quantity', 'reserved', Value('current'))
+    # Historical receipts can carry a reserved opening balance without an
+    # individual reservation. Include that offset and its correction, if any.
+    opening = (StockMovement.Kind.INITIAL, StockMovement.Kind.RECEIPT)
+    entries = StockEntry.objects.filter(container__in=queryset).order_by().values_list(
+        'container_id', Value(''), 'quantity_delta', 'reserved_delta',
+        Case(When(Q(movement__kind__in=opening) | Q(movement__reverses__kind__in=opening),
+                  then=Value('opening')), default=Value('movement')))
+    reservations = StockReservation.objects.filter(container__in=queryset, remaining__gt=0).order_by().values_list(
+        'container_id', Value(''), Value(0), 'remaining', Value('reservation'))
+
     balances = {}
-    for pk, physical, reserved in StockEntry.objects.filter(container__in=queryset).values_list(
-            'container_id', 'quantity_delta', 'reserved_delta').iterator():
-        total = balances.setdefault(pk, [Decimal(0), Decimal(0)])
-        total[0] += physical
-        total[1] += reserved
-    return [{'container': row.code, 'physical': row.quantity, 'reserved': row.reserved,
-             'ledger_physical': balances.get(row.pk, [Decimal(0), Decimal(0)])[0],
-             'ledger_reserved': balances.get(row.pk, [Decimal(0), Decimal(0)])[1]}
-            for row in queryset if [row.quantity, row.reserved] != balances.get(row.pk, [Decimal(0), Decimal(0)])]
+    for pk, code, physical, reserved, source in containers.union(entries, reservations, all=True).iterator():
+        row = balances.setdefault(pk, {'ledger_physical': Decimal(0), 'ledger_reserved': Decimal(0),
+                                       'open_reserved': Decimal(0)})
+        if source == 'current':
+            row.update(container=code, physical=physical, reserved=reserved)
+        if source in ('movement', 'opening'):
+            row['ledger_physical'] += physical
+            row['ledger_reserved'] += reserved
+        if source in ('reservation', 'opening'):
+            row['open_reserved'] += reserved
+    errors = [row for row in balances.values()
+              if row['physical'] != row['ledger_physical']
+              or row['reserved'] != row['ledger_reserved'] or row['reserved'] != row['open_reserved']]
+    return sorted(errors, key=lambda row: row['container'])

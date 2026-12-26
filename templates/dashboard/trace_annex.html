@@ -1,0 +1,62 @@
+{% load i18n %}
+{% if not review or report_trace %}
+<details class="mb-3" style="min-width:0;overflow-wrap:anywhere" {% if review %}open{% endif %}>
+    <summary style="cursor:pointer;padding-block:.5rem">
+        {% trans "Traçabilité du rapport" %}{% if not review %} · {% trans "Facultatif" %}{% endif %}
+    </summary>
+    <p>{% trans "Références déclarées, sans vérification de la signature ni validation scientifique automatique." %}</p>
+    {% if not review %}<p>{% trans "Si vous renseignez cette section, complétez les six premiers champs. Utilisez des codes internes sans données nominatives." %}</p>{% endif %}
+    <div class="grid-2">
+        <div class="form-group">
+            {% if review %}<strong>{% trans "Code de série" %}</strong><br><bdi>{{ report_trace.run|default:"—" }}</bdi>
+            {% else %}<label>{% trans "Code de série" %}
+                <input class="form-control" name="trace_run" dir="auto" autocomplete="off" maxlength="160">
+            </label>{% endif %}
+        </div>
+        <div class="form-group">
+            {% if review %}<strong>{% trans "Méthode et version" %}</strong><br><bdi>{{ report_trace.method|default:"—" }}</bdi>
+            {% else %}<label>{% trans "Méthode et version" %}
+                <input class="form-control" name="trace_method" dir="auto" autocomplete="off" maxlength="160">
+            </label>{% endif %}
+        </div>
+        <div class="form-group">
+            {% if review %}<strong>{% trans "Référence des données brutes ou du manifeste" %}</strong><br><bdi>{{ report_trace.raw_ref|default:"—" }}</bdi>
+            {% else %}<label>{% trans "Référence des données brutes ou du manifeste" %}
+                <input class="form-control" name="trace_raw_ref" dir="auto" autocomplete="off" maxlength="160">
+            </label>{% endif %}
+        </div>
+        <div class="form-group">
+            {% if review %}<strong>{% trans "SHA-256 des données brutes ou du manifeste" %}</strong><br><bdi>{{ report_trace.raw_sha256|default:"—" }}</bdi>
+            {% else %}<label>{% trans "SHA-256 des données brutes ou du manifeste" %}
+                <input class="form-control" name="trace_raw_sha256" dir="auto" autocomplete="off" pattern="[0-9a-fA-F]{64}" maxlength="64">
+            </label>{% endif %}
+        </div>
+        <div class="form-group">
+            {% if review %}<strong>{% trans "Référence et version de l’interprétation" %}</strong><br><bdi>{{ report_trace.interpretation_ref|default:"—" }}</bdi>
+            {% else %}<label>{% trans "Référence et version de l’interprétation" %}
+                <input class="form-control" name="trace_interpretation_ref" dir="auto" autocomplete="off" maxlength="160">
+            </label>{% endif %}
+        </div>
+        <div class="form-group">
+            {% if review %}<strong>{% trans "SHA-256 de l’interprétation" %}</strong><br><bdi>{{ report_trace.interpretation_sha256|default:"—" }}</bdi>
+            {% else %}<label>{% trans "SHA-256 de l’interprétation" %}
+                <input class="form-control" name="trace_interpretation_sha256" dir="auto" autocomplete="off" pattern="[0-9a-fA-F]{64}" maxlength="64">
+            </label>{% endif %}
+        </div>
+        <div class="form-group">
+            {% if review %}<strong>{% trans "Référence de signature, si disponible" %}</strong><br><bdi>{{ report_trace.signature|default:"—" }}</bdi>
+            {% else %}<label>{% trans "Référence de signature, si disponible" %}
+                <input class="form-control" name="trace_signature" dir="auto" autocomplete="off" maxlength="160">
+            </label>{% endif %}
+        </div>
+        <div class="form-group">
+            {% if review %}<strong>{% trans "Motif en cas de correction" %}</strong><br><bdi>{{ report_trace.reason|default:"—" }}</bdi>
+            {% else %}<label>{% trans "Motif en cas de correction" %}
+                <input class="form-control" name="trace_reason" dir="auto" autocomplete="off" maxlength="160">
+            </label>{% endif %}
+        </div>
+    </div>
+</details>
+{% else %}
+<p class="mb-3">{% trans "Aucune annexe de traçabilité fournie pour cette version." %}</p>
+{% endif %}
