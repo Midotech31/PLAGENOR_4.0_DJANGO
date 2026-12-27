@@ -6,6 +6,7 @@
 {% block title %}{% trans "Administration" %} — {% trans "PLAGENOR 4.0" %}{% endblock %}
 
 {% block content %}
+<a class="btn btn-outline" href="{% url 'erp:equipment-authorizations' %}">{% trans 'Habilitations par équipement' %}</a>
 <a class="btn btn-outline" href="{% url 'dashboard:financial_visibility' %}">{% trans "Visibilité des estimations financières" %}</a>
 
 <div class="page-header">

@@ -1,0 +1,60 @@
+{% extends 'erp/base.html' %}
+{% load i18n %}
+{% block title %}{% trans 'Habilitations par équipement' %} · PLAGENOR{% endblock %}
+{% block erp_content %}
+<header class="erp-heading">
+  <div>
+    <h1>{% trans 'Habilitations par équipement' %}</h1>
+    <p>{% trans 'Choisissez un appareil pour consulter ou modifier les habilitations des opérateurs.' %}</p>
+  </div>
+  <a class="btn btn-secondary" href="{% url 'erp:planning-resources' %}">{% trans 'Ressources et indisponibilités' %}</a>
+</header>
+<form method="get" id="equipment-filter" class="erp-filters">
+  {% for field in form %}
+    <label for="{{ field.id_for_label }}"><span>{{ field.label }}{% if field.field.required %}<span class="required-asterisk" aria-hidden="true"> *</span>{% endif %}</span>{{ field }}{{ field.errors }}</label>
+  {% endfor %}
+  <button class="btn btn-primary" type="submit">{% trans 'Afficher' %}</button>
+</form>
+{% if equipment %}
+<section aria-labelledby="equipment-name">
+  <header class="erp-heading">
+    <div>
+      <h2 id="equipment-name"><bdi>{{ equipment.code }}</bdi> · {{ equipment }}</h2>
+      {% if equipment.serial_number %}<p>{% trans 'Numéro de série' %} · <bdi>{{ equipment.serial_number }}</bdi></p>{% endif %}
+      {% if not equipment.active %}<p>{% trans 'Équipement inactif. Les nouvelles habilitations sont suspendues.' %}</p>{% endif %}
+    </div>
+  </header>
+  <div class="authorization-list">
+    {% for person in page %}
+      {% with record=person.authorization %}
+      <article class="authorization-row">
+        <div>
+          <h3><bdi>{{ person.get_full_name|default:person.username }}</bdi></h3>
+          {% if person.member_profile %}<small class="erp-muted"><bdi>#{{ person.member_profile.pk }}</bdi></small>{% endif %}
+          {% if not person.is_active or person.role != 'MEMBER' %}<small class="erp-muted">{% trans 'Compte opérateur inactif' %}</small>{% endif %}
+        </div>
+        <div>
+          {% if not record %}<span class="erp-muted">{% trans 'Sans habilitation' %}</span>
+          {% elif not record.active %}<span class="erp-status">{% trans 'Retirée' %}</span>
+          {% elif record.expired %}<span class="erp-status">{% trans 'Expirée' %}</span>
+          {% elif not person.is_active or person.role != 'MEMBER' or not equipment.active %}<span class="erp-status">{% trans 'Inutilisable' %}</span>
+          {% else %}<span class="erp-status authorization-current">{% trans 'Habilitation active' %}</span>{% endif %}
+          {% if record.active %}
+            <small class="erp-muted">{% if record.valid_until %}{% trans 'Échéance' %} · <bdi>{{ record.valid_until|date:'d/m/Y' }}</bdi>{% else %}{% trans 'Sans échéance' %}{% endif %}</small>
+          {% endif %}
+        </div>
+        {% if record or equipment.active %}
+          <a href="{% url 'erp:equipment-decision' equipment.pk person.pk %}{% querystring equipment=None %}"
+             {% if record.active and not record.expired %}data-decision="revoke" class="btn btn-secondary">{% trans 'Retirer' %}
+             {% elif equipment.active and person.is_active and person.role == 'MEMBER' %}data-decision="grant" class="btn btn-primary">{% trans 'Habiliter' %}
+             {% else %}class="btn btn-secondary">{% trans 'Historique' %}{% endif %}</a>
+        {% endif %}
+      </article>
+      {% endwith %}
+    {% empty %}<p class="erp-panel">{% trans 'Aucun opérateur trouvé.' %}</p>{% endfor %}
+  </div>
+  {% if page.has_other_pages %}{% include 'erp/pagination.html' %}{% endif %}
+</section>
+{% endif %}
+<p class="erp-prose erp-muted">{% trans 'Pour une activité analytique, chaque équipement réservé exige une habilitation valable pendant tout le créneau. Les compétences par prestation restent distinctes.' %}</p>
+{% endblock %}

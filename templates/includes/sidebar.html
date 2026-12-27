@@ -17,7 +17,7 @@
 
     <!-- Navigation -->
     <nav class="sidebar-nav">
-        {% if show_erp %}<a href="{% url 'erp:index' %}" class="nav-item {% if request.resolver_match.namespace == 'erp' %}active{% endif %}">{% trans "Gestion / ERP" %}</a>{% endif %}
+        {% if show_erp %}<a href="{% url 'erp:index' %}" class="nav-item {% if request.resolver_match.namespace == 'erp' and request.resolver_match.url_name != 'equipment-authorizations' and request.resolver_match.url_name != 'equipment-decision' %}active{% endif %}">{% trans "Gestion / ERP" %}</a>{% endif %}
         <a href="{% url 'ibtikar:index' %}" class="nav-item">{% trans "Formulaires IBTIKAR" %}</a>
         {% if user.role == 'SUPER_ADMIN' %}
         <div class="nav-section">{% trans "Administration" %}</div>
@@ -103,6 +103,10 @@
         <a href="{% url 'dashboard:admin_ops' %}?tab=assign" class="nav-item">
             <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
             {% trans "Assignation" %}
+        </a>
+        <a href="{% url 'erp:equipment-authorizations' %}" class="nav-item {% if request.resolver_match.url_name == 'equipment-authorizations' or request.resolver_match.url_name == 'equipment-decision' %}active{% endif %}">
+            <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 3 1m1 3 3 3 5-6"/></svg>
+            {% trans 'Habilitations' %}
         </a>
         <a href="{% url 'dashboard:admin_ops' %}?tab=budget" class="nav-item">
             <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>

@@ -3,6 +3,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from .common import CodedRecord, ImmutableRecord, Record
@@ -22,6 +23,29 @@ class PlanningResource(CodedRecord):
     class Meta(CodedRecord.Meta):
         constraints = [models.UniqueConstraint(fields=['location'], condition=Q(kind='ROOM', location__isnull=False),
             name='erp_one_planning_room')]
+
+
+class EquipmentAuthorization(Record):
+    """One versioned decision per operator and physical resource. History lives in AuditEvent."""
+
+    operator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name='equipment_authorizations')
+    resource = models.ForeignKey(PlanningResource, on_delete=models.PROTECT,
+        related_name='operator_authorizations')
+    active = models.BooleanField(default=True)
+    granted_on = models.DateField(default=timezone.localdate)
+    valid_until = models.DateField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['resource', 'operator'], name='erp_equipment_operator_unique'),
+            models.CheckConstraint(condition=Q(valid_until__isnull=True) | Q(valid_until__gte=F('granted_on')),
+                name='erp_equipment_dates_valid'),
+        ]
+
+    @property
+    def expired(self):
+        return self.valid_until is not None and self.valid_until < timezone.localdate()
 
 
 class EquipmentInventorySource(ImmutableRecord):

@@ -320,6 +320,10 @@ class PlanningTests(OperationFixtures, TestCase):
         run=create_run(self.ops,request=req,profile=profile,code='PLAN-RUN',name='Run de recette',sample_count=1,
             planned_on=timezone.localdate(),source_keys=[source['key']])
         container,_,_=self.receive(quantity=10)
+        from erp.services.authorizations import decide_authorization
+        self.start = timezone.now()
+        decide_authorization(self.ops, resource_id=self.resource.pk, operator_id=self.operator.pk,
+            grant=True, expected=0, reason='Habilitation de recette')
         schedule,_=self.activity(kind='ANALYSIS',request=req,run=run)
         work=schedule.work
         self.assertFalse(readiness(self.operator,work,include_confirmation=False)['ready'])

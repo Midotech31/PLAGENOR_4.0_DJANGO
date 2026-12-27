@@ -2999,3 +2999,131 @@ msgstr "Recalled"
 
 msgid "Détruit"
 msgstr "Destroyed"
+
+msgid "Habilitations"
+msgstr "Authorizations"
+
+msgid "Habilitations par équipement"
+msgstr "Equipment authorizations"
+
+msgid "Choisissez un appareil pour consulter ou modifier les habilitations des opérateurs."
+msgstr "Choose a device to view or change operator authorizations."
+
+msgid "Choisir un équipement"
+msgstr "Select equipment"
+
+msgid "Rechercher un opérateur"
+msgstr "Find an operator"
+
+msgid "Nom ou identifiant"
+msgstr "Name or profile ID"
+
+#, python-format
+msgid "%(code)s — %(name)s (inactif)"
+msgstr "%(code)s — %(name)s (inactive)"
+
+msgid "Référence ou motif de la décision"
+msgstr "Decision reference or reason"
+
+msgid "Valable jusqu’au (inclus)"
+msgstr "Valid through (inclusive)"
+
+msgid "Laissez vide si la décision ne fixe aucune échéance."
+msgstr "Leave blank if the decision has no expiry date."
+
+msgid "Motif du retrait"
+msgstr "Reason for revocation"
+
+msgid "La date de fin ne peut pas être antérieure à aujourd’hui."
+msgstr "The end date cannot be in the past."
+
+msgid "Habilitation retirée."
+msgstr "Authorization revoked."
+
+msgid "Habilitation accordée."
+msgstr "Authorization granted."
+
+msgid "Équipement inactif. Les nouvelles habilitations sont suspendues."
+msgstr "Inactive equipment. New authorizations are unavailable."
+
+msgid "Compte opérateur inactif"
+msgstr "Operator account inactive"
+
+msgid "Sans habilitation"
+msgstr "Not authorized"
+
+msgid "Retirée"
+msgstr "Revoked"
+
+msgid "Expirée"
+msgstr "Expired"
+
+msgid "Inutilisable"
+msgstr "Unavailable"
+
+msgid "Habilitation active"
+msgstr "Authorized"
+
+msgid "Sans échéance"
+msgstr "No expiry"
+
+msgid "Habiliter"
+msgstr "Authorize"
+
+msgid "Aucun opérateur trouvé."
+msgstr "No operators found."
+
+msgid "Pour une activité analytique, chaque équipement réservé exige une habilitation valable pendant tout le créneau. Les compétences par prestation restent distinctes."
+msgstr "Analytical activities require valid authorization for each device throughout the booking. Service qualifications are managed separately."
+
+msgid "Historique des décisions"
+msgstr "Decision history"
+
+msgid "Retirer l’habilitation"
+msgstr "Revoke authorization"
+
+msgid "Habiliter un opérateur"
+msgstr "Authorize an operator"
+
+msgid "Le retrait prend effet immédiatement. Les créneaux existants restent inscrits au planning."
+msgstr "Revocation takes effect immediately. Existing bookings remain on the schedule."
+
+msgid "La décision prend effet aujourd’hui pour cet équipement uniquement."
+msgstr "Authorization starts today and applies only to this device."
+
+msgid "Confirmer le retrait"
+msgstr "Confirm revocation"
+
+msgid "Confirmer l’habilitation"
+msgstr "Confirm authorization"
+
+msgid "Habilitation accordée"
+msgstr "Authorization granted"
+
+msgid "Habilitation retirée"
+msgstr "Authorization revoked"
+
+msgid "Indiquez le motif de la décision en 1 à 500 caractères."
+msgstr "Enter a reason for the decision in 1 to 500 characters."
+
+msgid "Sélectionnez un équipement actif et un opérateur actif."
+msgstr "Select active equipment and an active operator."
+
+msgid "Cette habilitation est déjà en vigueur."
+msgstr "This authorization is already in effect."
+
+msgid "Aucune habilitation en vigueur à retirer."
+msgstr "There is no current authorization to revoke."
+
+#, python-format
+msgid "Habilitation requise pour toute la durée du créneau sur %(codes)s."
+msgstr "Authorization is required for the entire booking for %(codes)s."
+
+msgid "Le type d’un équipement avec un historique d’habilitations ne peut pas changer."
+msgstr "Equipment with an authorization history cannot change type."
+
+msgid "Chaque ressource est réservée exclusivement pendant le créneau. Pour une activité analytique, le responsable doit être habilité sur chaque équipement réservé."
+msgstr "Each resource is reserved exclusively during the booking. For analytical work the assignee must be authorized for each device booked."
+
+msgid "Retirer"
+msgstr "Revoke"
