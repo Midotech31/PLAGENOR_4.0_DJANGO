@@ -7,6 +7,7 @@
     <h1>{% trans 'Habilitations par équipement' %}</h1>
     <p>{% trans 'Choisissez un appareil pour consulter ou modifier les habilitations des opérateurs.' %}</p>
   </div>
+  <a class="btn btn-primary" href="{% url 'erp:equipment-matrix' %}">{% trans 'Matrice des habilitations' %}</a>
   <a class="btn btn-secondary" href="{% url 'erp:planning-resources' %}">{% trans 'Ressources et indisponibilités' %}</a>
 </header>
 <form method="get" id="equipment-filter" class="erp-filters">
@@ -38,7 +39,9 @@
           {% elif not record.active %}<span class="erp-status">{% trans 'Retirée' %}</span>
           {% elif record.expired %}<span class="erp-status">{% trans 'Expirée' %}</span>
           {% elif not person.is_active or person.role != 'MEMBER' or not equipment.active %}<span class="erp-status">{% trans 'Inutilisable' %}</span>
+          {% elif record.upcoming %}<span class="erp-status">{% trans 'À venir' %}</span>
           {% else %}<span class="erp-status authorization-current">{% trans 'Habilitation active' %}</span>{% endif %}
+          {% if record %}<small><a href="{% url 'erp:equipment-evidence' record.pk %}">{% trans 'Justificatifs' %}</a></small>{% endif %}
           {% if record.active %}
             <small class="erp-muted">{% if record.valid_until %}{% trans 'Échéance' %} · <bdi>{{ record.valid_until|date:'d/m/Y' }}</bdi>{% else %}{% trans 'Sans échéance' %}{% endif %}</small>
           {% endif %}

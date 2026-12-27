@@ -32,3 +32,5 @@ from .legacy_inventory import LegacyInventoryRecord
 from .alerts import AlertAcknowledgement,AlertDigest,AlertPolicy
 
 from .safety import ChemicalProfile,HazardTag,ResourceDocument,StorageSafetyRule
+
+from .evidence import AuthorizationEvidence

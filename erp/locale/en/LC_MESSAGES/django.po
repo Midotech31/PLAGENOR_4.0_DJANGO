@@ -3127,3 +3127,148 @@ msgstr "Each resource is reserved exclusively during the booking. For analytical
 
 msgid "Retirer"
 msgstr "Revoke"
+
+msgid "Habilitations à échéance"
+msgstr "Expiring authorizations"
+
+#, python-format
+msgid "Habilitation valable jusqu’au %(date)s inclus (J−%(days)s)."
+msgstr "Authorization valid through %(date)s (%(days)s d remaining)."
+
+#, python-format
+msgid "Dernier jour de validité de l’habilitation (%(date)s)."
+msgstr "Last day of authorization validity (%(date)s)."
+
+#, python-format
+msgid "Habilitations arrivant à échéance sous %(warning_days)s jours. Priorité haute dès %(urgent_days)s jours avant la date limite. Cette date est incluse."
+msgstr "Authorizations expiring within %(warning_days)s days. High priority in the final %(urgent_days)s days before expiry. The expiry date is inclusive."
+
+msgid "Intitulé ou référence du justificatif"
+msgstr "Supporting document title or reference"
+
+msgid "Justificatif ou attestation"
+msgstr "Supporting document or certificate"
+
+msgid "PDF non protégé, 5 Mo maximum par fichier."
+msgstr "Unencrypted PDF, up to 5 MB per file."
+
+msgid "Fichier incomplet. Sélectionnez à nouveau le document."
+msgstr "Incomplete file. Select the document again."
+
+msgid "Ce fichier est déjà joint à cette décision."
+msgstr "This file is already attached to this decision."
+
+msgid "Justificatif joint à la décision."
+msgstr "Supporting document attached to the decision."
+
+msgid "Justificatifs"
+msgstr "Evidence"
+
+msgid "Justificatifs d’habilitation"
+msgstr "Authorization documents"
+
+msgid "Retour aux habilitations"
+msgstr "Back to authorizations"
+
+msgid "Version de la décision"
+msgstr "Decision version"
+
+msgid "Joindre un justificatif"
+msgstr "Attach supporting document"
+
+msgid "Chaque pièce est conservée avec la version indiquée de la décision. Le dépôt ne change pas les droits de l’opérateur."
+msgstr "Each file remains attached to the decision version shown. Uploading a file does not change the operator’s permissions."
+
+msgid "Pièces conservées"
+msgstr "Documents on file"
+
+msgid "Version antérieure"
+msgstr "Previous version"
+
+msgid "Empreinte SHA-256"
+msgstr "SHA-256 checksum"
+
+msgid "Aucun justificatif déposé."
+msgstr "No supporting documents have been uploaded."
+
+msgid "Joindre le PDF"
+msgstr "Attach PDF"
+
+msgid "Après enregistrement, vous pourrez joindre les justificatifs à cette décision."
+msgstr "After saving, you can attach supporting documents to this decision."
+
+msgid "Matrice des habilitations"
+msgstr "Authorization matrix"
+
+msgid "Opérateurs et équipements"
+msgstr "Operators and equipment"
+
+msgid "Par équipement"
+msgstr "By device"
+
+msgid "Registre complet (PDF)"
+msgstr "Full register (PDF)"
+
+msgid "Nom, code ou numéro de série"
+msgstr "Name, code or serial number"
+
+msgid "Toutes les salles"
+msgstr "All rooms"
+
+msgid "En vigueur"
+msgstr "Valid"
+
+msgid "Échéance proche"
+msgstr "Expiring soon"
+
+#, python-format
+msgid "Dont échéance sous %(days)s jours"
+msgstr "Of which due within %(days)s days"
+
+msgid "Expirées"
+msgstr "Expired"
+
+msgid "Retirées"
+msgstr "Revoked"
+
+msgid "Décisions par statut"
+msgstr "Decisions by status"
+
+msgid "À venir"
+msgstr "Upcoming"
+
+msgid "Indisponible"
+msgstr "Unavailable"
+
+msgid "Opérateurs"
+msgstr "Operators"
+
+msgid "Équipements"
+msgstr "Equipment"
+
+msgid "Alertes d’échéance"
+msgstr "Expiry alerts"
+
+msgid "Ouvrez une case pour consulter le dossier ou préparer une décision."
+msgstr "Open a cell to review the record or prepare a decision."
+
+msgid "Parcourir les équipements"
+msgstr "Browse equipment"
+
+msgid "Équipement inactif"
+msgstr "Inactive equipment"
+
+msgid "Hors filtre"
+msgstr "Outside filter"
+
+msgid "Aucune correspondance. Modifiez les filtres pour élargir la recherche."
+msgstr "No matches. Adjust the filters to broaden your search."
+
+msgid "Les échéances sont inclusives. Le registre PDF reprend toutes les décisions, indépendamment des filtres."
+msgstr "Expiry dates are inclusive. The PDF register includes all decisions regardless of filters."
+
+msgid "La conversion PDF du registre a échoué. Réessayez ultérieurement."
+msgstr "PDF conversion of the register failed. Please try again later."
+
+msgid "Réinitialiser"
+msgstr "Reset"

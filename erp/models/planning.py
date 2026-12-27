@@ -44,6 +44,10 @@ class EquipmentAuthorization(Record):
         ]
 
     @property
+    def upcoming(self):
+        return self.granted_on > timezone.localdate()
+
+    @property
     def expired(self):
         return self.valid_until is not None and self.valid_until < timezone.localdate()
 

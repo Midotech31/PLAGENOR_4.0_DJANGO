@@ -7,6 +7,12 @@
 
 {% block content %}
 <a class="btn btn-outline" href="{% url 'erp:equipment-authorizations' %}">{% trans 'Habilitations par équipement' %}</a>
+{% if expiring_authorization_count %}
+<a class="btn btn-outline" href="{% url 'erp:alerts' %}?kind=AUTHORIZATION_EXPIRY">
+    {% trans 'Habilitations à échéance' %}
+    <span class="badge-status submitted">{{ expiring_authorization_count }}</span>
+</a>
+{% endif %}
 <a class="btn btn-outline" href="{% url 'dashboard:financial_visibility' %}">{% trans "Visibilité des estimations financières" %}</a>
 
 <div class="page-header">

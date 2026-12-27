@@ -8,7 +8,8 @@ from django.utils.translation import gettext_lazy as _
 
 from .alert_forms import AlertActionForm,AlertPolicyForm
 from .permissions import has_access,is_manager,require_manager
-from .services.alerts import acknowledge,collect_alerts,policy,save_policy
+from .services.alerts import (AUTHORIZATION_EXPIRY, AUTHORIZATION_URGENT_DAYS, AUTHORIZATION_WARNING_DAYS,
+                              acknowledge, collect_alerts, policy, save_policy)
 from .views import add_validation
 
 
@@ -17,13 +18,17 @@ from .views import add_validation
 def alert_list(request):
     if not has_access(request.user):
         raise PermissionDenied
-    result=collect_alerts(request.user)
+    only_due = request.GET.get('kind') == AUTHORIZATION_EXPIRY
+    if only_due:
+        require_manager(request.user)
+    result = collect_alerts(request.user, authorization_only=only_due)
     severity=request.GET.get('severity','')
     alerts=[row for row in result['alerts'] if not severity or row['severity']==severity]
     state=request.GET.get('state','')
     if state=='new':
         alerts=[row for row in alerts if not row['acknowledgement']]
     return render(request,'erp/alerts.html',{'assessment':result,'page':Paginator(alerts,40).get_page(request.GET.get('page')),
+        'only_due': only_due, 'warning_days': AUTHORIZATION_WARNING_DAYS, 'urgent_days': AUTHORIZATION_URGENT_DAYS,
         'manager':is_manager(request.user),'severity':severity,'state':state})
 
 
@@ -57,6 +62,8 @@ def alert_action(request,signature):
         from django.http import Http404
         raise Http404
     form=AlertActionForm(request.POST or None,user=request.user)
+    if found['kind'] == AUTHORIZATION_EXPIRY:
+        form.fields.pop('assignee', None)
     if request.method=='POST' and form.is_valid():
         try:
             value=acknowledge(request.user,signature,**form.cleaned_data)

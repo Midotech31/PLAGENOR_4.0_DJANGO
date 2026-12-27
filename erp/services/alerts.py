@@ -13,16 +13,20 @@ from django.utils import timezone,translation
 from django.utils.translation import gettext_lazy as _
 
 from erp.models import (AlertAcknowledgement,AlertDigest,AlertPolicy,Article,BiologicalSample,Capability,
-    Location,LocationClosure,StockContainer,StockEntry,StorageIncident,WorkItem)
+    EquipmentAuthorization,Location,LocationClosure,StockContainer,StockEntry,StorageIncident,WorkItem)
 from erp.permissions import TEAM_ROLES,grants,is_manager,is_team,operational_scope,permitted,require_manager,storage_scope
 from notifications.models import Notification
 from .common import Conflict,assign,audit,check_version,lock_tree,snapshot
+from .equipment_scope import scientific_equipment
 from .stock import usable_filter
 from .work import create_work,work_scope
 
 
 ZERO=Decimal(0)
 SEVERITY={'CRITICAL':0,'HIGH':1,'MEDIUM':2,'LOW':3}
+AUTHORIZATION_EXPIRY = 'AUTHORIZATION_EXPIRY'
+AUTHORIZATION_WARNING_DAYS = 30
+AUTHORIZATION_URGENT_DAYS = 7
 
 
 def policy():
@@ -63,7 +67,48 @@ def _row(kind,severity,obj,message,url,*,values=None,location=None,category=None
         'location_id':str(location.pk) if location else None,'category_id':str(category.pk) if category else None}
 
 
-def collect_alerts(user,*,limit=2000):
+def expiring_authorizations(today=None):
+    """Currently usable decisions, through their last local day, for manager views."""
+    today = today or timezone.localdate()
+    return EquipmentAuthorization.objects.filter(
+        resource__in=scientific_equipment().filter(active=True),
+        operator__role='MEMBER', operator__is_active=True, active=True, granted_on__lte=today,
+        valid_until__range=(today, today + timedelta(days=AUTHORIZATION_WARNING_DAYS)),
+    )
+
+
+def _authorization_alerts(today):
+    records = expiring_authorizations(today).select_related('operator__member_profile', 'resource').only(
+        'version', 'valid_until', 'operator__username', 'operator__first_name', 'operator__last_name',
+        'operator__member_profile__id', 'resource__code', 'resource__name', 'resource__name_en',
+        'resource__name_ar',
+    )
+    for record in records.iterator(chunk_size=500):
+        days = (record.valid_until - today).days
+        # Acknowledgement covers a warning window, not a renewal or the next level of urgency.
+        window = next(n for n in (0, AUTHORIZATION_URGENT_DAYS, AUTHORIZATION_WARNING_DAYS) if days <= n)
+        date = record.valid_until.strftime('%d/%m/%Y')
+        if days:
+            message = _('Habilitation valable jusqu’au %(date)s inclus (J−%(days)s).') % {
+                'date': date, 'days': days}
+        else:
+            message = _('Dernier jour de validité de l’habilitation (%(date)s).') % {'date': date}
+        person, device = record.operator, record.resource
+        profile = getattr(person, 'member_profile', None)
+        if profile:
+            url = reverse('erp:equipment-authorizations', query={'equipment': device.pk, 'q': f'#{profile.pk}'})
+        else:
+            url = reverse('erp:equipment-decision', args=[device.pk, person.pk])
+        row = _row(AUTHORIZATION_EXPIRY, 'HIGH' if days <= AUTHORIZATION_URGENT_DAYS else 'MEDIUM',
+                   record, message, url, values={'version': record.version, 'window': window,
+                                                 'valid_until': record.valid_until.isoformat()})
+        name = person.get_full_name() or person.username
+        identifier = f' (#{profile.pk})' if profile else ''
+        row.update(code=device.code, label=f'{device.code} · {device} — {name}{identifier}')
+        yield row
+
+
+def collect_alerts(user,*,limit=2000,authorization_only=False):
     if not is_team(user):
         raise PermissionDenied
     config=policy()
@@ -146,14 +191,21 @@ def collect_alerts(user,*,limit=2000):
         result.append(_row('TASK_OVERDUE','HIGH' if work.priority in ('HIGH','URGENT') else 'MEDIUM',work,
             _('Cette tâche a dépassé son échéance et reste à traiter.'),reverse('erp:work-detail',args=[work.pk]),
             values={'due_on':str(work.due_on),'status':work.status,'version':work.version},location=work.location,category=work.category))
-    result.sort(key=lambda row:(SEVERITY[row['severity']],row['kind'],row['code'],row['signature']))
+    if is_manager(user):
+        result.extend(_authorization_alerts(today))
+    result.sort(key=lambda row:(SEVERITY[row['severity']],row['kind'],
+        row['data']['values'].get('valid_until',''),row['code'],row['signature']))
     counts={key:sum(row['severity']==key for row in result) for key in SEVERITY}
     counts['total']=len(result)
+    # Apply the manager filter before the cap, so unrelated stock alerts cannot hide renewals.
+    due = [row for row in result if row['kind'] == AUTHORIZATION_EXPIRY]
+    if authorization_only:
+        result = due
     visible=result[:limit] if limit is not None else result
     acknowledgements={row.signature:row for row in AlertAcknowledgement.objects.filter(user=user,signature__in=[row['signature'] for row in visible]).select_related('work')}
     for row in visible:
         row['acknowledgement']=acknowledgements.get(row['signature'])
-    return {'alerts':visible,'counts':counts,'truncated':len(visible)<len(result),'policy':config,
+    return {'alerts':visible,'counts':counts,'authorization_count':len(due),'truncated':len(visible)<len(result),'policy':config,
         'computed_at':now,'platform_thresholds_available':is_manager(user) or grants(user,Capability.VIEW_STOCK).filter(location__isnull=True).exists()}
 
 
@@ -171,6 +223,9 @@ def acknowledge(user,signature,*,reason,assignee=None):
     work=None
     if assignee is not None:
         require_manager(user)
+        if found['kind'] == AUTHORIZATION_EXPIRY:
+            # A work item could be re-delegated outside the manager-only register.
+            raise PermissionDenied
         location=Location.objects.get(pk=found['location_id']) if found['location_id'] else None
         from erp.models import Category
         category=Category.objects.get(pk=found['category_id']) if found['category_id'] else None

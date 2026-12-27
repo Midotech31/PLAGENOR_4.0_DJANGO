@@ -14,6 +14,7 @@ from erp.models import (ActivityDependency, ActivitySchedule, AnalysisRun, Avail
     BiologicalSample, LocationClosure, PlanningResource, RunAllocation, StockContainer, WorkItem)
 from erp.permissions import is_manager, is_team, require_manager
 from .authorizations import missing_authorizations
+from .equipment_scope import SCIENTIFIC
 from .common import Conflict, assign, audit, check_version, lock_tree, snapshot
 from .links import accepts_new_operations, request_scope, require_new_operation
 from .work import _member, _notify, create_work, require_work, work_scope
@@ -58,9 +59,9 @@ def conflicts(work, start, end, resource_ids, *, assignee=None):
     resources = PlanningResource.objects.filter(pk__in=resource_ids)
     if resources.count() != len(set(resource_ids)) or resources.filter(active=False).exists():
         issues.append(_('Une ressource sélectionnée est inconnue ou désactivée.'))
-    reserved = list(resources.select_related('location'))
+    reserved = list(resources.select_related('location').annotate(needs_authorization=SCIENTIFIC))
     if person is not None and work.kind == WorkItem.Kind.ANALYSIS:
-        equipment = {r.pk: r.code for r in reserved if r.kind == PlanningResource.Kind.EQUIPMENT}
+        equipment = {r.pk: r.code for r in reserved if r.needs_authorization}
         missing = missing_authorizations(person, equipment, start, end)
         if missing:
             issues.append(_('Habilitation requise pour toute la durée du créneau sur %(codes)s.') % {
