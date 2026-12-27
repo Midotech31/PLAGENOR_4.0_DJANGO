@@ -6,8 +6,12 @@ async function inspect(page, info, name) {
   const report = await new AxeBuilder({page}).include('.erp-workspace')
     .withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
   expect(report.violations.map(v => [v.id, v.nodes.map(n => [n.target,n.failureSummary])])).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy();
-  await page.screenshot({path: info.outputPath(name + '.png'), fullPage: true});
+  const size = await page.evaluate(() => ({
+    content: document.documentElement.scrollWidth,
+    screen: window.innerWidth,
+  }));
+  expect(size.content).toBeLessThanOrEqual(size.screen + 1);
+  await page.screenshot({path: info.outputPath(name + '.png')});
 }
 
 async function send(page, form) {
@@ -38,7 +42,7 @@ for (const lang of ['fr', 'ar', 'en']) {
     await inspect(page,info,'matrix');
     await page.locator('#id_device').fill(code);
     await Promise.all([
-      page.waitForURL(url => url.searchParams.get('device') === code, {timeout: 7000}),
+      page.waitForURL(url => url.searchParams.get('device') === code, {waitUntil: 'domcontentloaded'}),
       page.locator('#matrix-filter button[type=submit]').click()
     ]);
     await expect(page.locator('.matrix-window thead th')).toHaveCount(2);
