@@ -33,7 +33,7 @@
       <span>{% trans 'Retirées' %}</span><strong>{{ totals.revoked }}</strong></a>
   </nav>
   <div class="matrix-meta">
-    <span><strong>{{ page.paginator.count }}</strong> {% trans 'Opérateurs' %} · <strong>{{ columns.paginator.count }}</strong> {% trans 'Équipements' %}</span>
+    <span><strong>{{ page.paginator.count }}</strong> {% if page.paginator.count == 1 %}{% trans 'Opérateur' %}{% else %}{% trans 'Opérateurs' %}{% endif %} · <strong>{{ columns.paginator.count }}</strong> {% if columns.paginator.count == 1 %}{% trans 'Équipement' %}{% else %}{% trans 'Équipements' %}{% endif %}</span>
     <a href="{% url 'erp:alerts' %}?kind=AUTHORIZATION_EXPIRY">{% trans 'Alertes d’échéance' %}</a>
   </div>
   {% if columns and rows %}

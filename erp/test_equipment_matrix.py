@@ -59,7 +59,7 @@ class MatrixTests(TestCase):
         self.assertFalse(EquipmentAuthorization.objects.exists())
 
     def test_furniture_and_printers_remain_in_inventory_only(self):
-        furniture = ['Bureau', 'Printer', 'Imprimante A4', 'MFP Printer – Kyocera',
+        furniture = ['Bureau', 'Laboratory chemical storage cabinet\n – metal doors', 'Printer', 'Imprimante A4', 'MFP Printer – Kyocera',
                      'Laboratory Mobile Base Cabinets', 'Wall Cabinet - Glass Door', 'Armoire de rangement',
                      'Tall Cabinet - Solid Door', 'طابعة', 'مكتب', 'خزانة', 'Wall Cabinet with Glass Doors']
         science = ['Microbiological Safety Cabinet - Faster', 'Vertical Laminar Air Flow Cabinet',
@@ -87,6 +87,7 @@ class MatrixTests(TestCase):
         record = EquipmentAuthorization.objects.create(operator=self.member, resource=self.desk)
         url = reverse('erp:equipment-decision', args=[self.desk.pk, self.member.pk])
         self.assertNotContains(self.client.get(self.url), self.desk.code)
+        self.assertContains(self.client.get(reverse('erp:planning-resources')), url)
         result = self.client.post(url, {'decision': 'revoke', 'expected': 1, 'reason': 'QA'})
         self.assertRedirects(result, reverse('erp:planning-resources'))
         self.assertNotContains(self.client.get(url), 'id_reason')

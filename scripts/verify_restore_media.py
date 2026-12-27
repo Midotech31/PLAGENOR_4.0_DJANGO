@@ -129,9 +129,27 @@ def _links():
                     raise InventoryError('missing_attachment_key')
 
 
+def _authorization_originals(model, connection, recorder):
+    """Accept pre-0034 dumps only when their migration history agrees."""
+    if model._meta.db_table not in connection.introspection.table_names():
+        _require(('erp', '0034_authorization_evidence') not in recorder.applied_migrations(),
+                 'missing_authorization_evidence_table')
+        return
+
+    fields = ('content', 'sha256', 'size', 'authorization_id', 'decision_version', 'uploaded_by_id')
+    for pk, data, checksum, size, authorization, version, uploader in _rows(model, *fields):
+        _require(data and len(data) == size, 'binary_size_mismatch')
+        # Bind each document to its decision and uploader in the aggregate
+        # digest without emitting identifiers or file metadata in the receipt.
+        identity = [str(pk), str(authorization), version, str(uploader)]
+        yield 'authorization.evidence', identity, data, checksum, False
+
+
 def _originals():
+    from django.db import connection
+    from django.db.migrations.recorder import MigrationRecorder
     from core.models import IssuedDocument
-    from erp.models import CdcGeneration, ResourceDocument
+    from erp.models import AuthorizationEvidence, CdcGeneration, ResourceDocument
 
     for pk, data, checksum, kind in _rows(IssuedDocument, 'content', 'sha256', 'kind'):
         yield 'issued', str(pk), data, checksum, kind == 'report-proof'
@@ -140,6 +158,7 @@ def _originals():
     for name in ['pdf', 'docx']:
         for pk, data, checksum in _rows(CdcGeneration, name, name + '_sha256'):
             yield 'cdc.' + name, str(pk), data, checksum, False
+    yield from _authorization_originals(AuthorizationEvidence, connection, MigrationRecorder(connection))
 
 
 def receipt():

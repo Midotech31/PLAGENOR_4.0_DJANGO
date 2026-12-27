@@ -3209,8 +3209,8 @@ msgstr "By device"
 msgid "Registre complet (PDF)"
 msgstr "Full register (PDF)"
 
-msgid "Nom, code ou numéro de série"
-msgstr "Name, code or serial number"
+msgid "Nom, code ou série"
+msgstr "Name, code or serial"
 
 msgid "Toutes les salles"
 msgstr "All rooms"

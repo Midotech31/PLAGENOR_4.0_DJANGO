@@ -24,7 +24,7 @@ class MatrixFilter(OperationForm):
     q = forms.CharField(label=_('Opérateur'), required=False, max_length=150,
         widget=forms.SearchInput(attrs={'placeholder': _('Nom ou identifiant')}))
     device = forms.CharField(label=_('Équipement'), required=False, max_length=150,
-        widget=forms.SearchInput(attrs={'placeholder': _('Nom, code ou numéro de série')}))
+        widget=forms.SearchInput(attrs={'placeholder': _('Nom, code ou série')}))
     location = forms.ModelChoiceField(label=_('Localisation'), required=False,
         empty_label=_('Toutes les salles'), queryset=Location.objects.filter(
             pk__in=scientific_equipment().values('location_id')).order_by('name', 'code'))

@@ -23,9 +23,9 @@
 .matrix-window table {min-width:100%; border-collapse:separate; border-spacing:0; color:#213749; font-size:.86rem}
 .matrix-window th,.matrix-window td {padding:.5rem; text-align:center; vertical-align:middle; border-block-end:1px solid #e5ebef; min-width:9.6rem}
 .matrix-window th {position:sticky; background:#f3f7f9; z-index:1; overflow-wrap:anywhere; padding:.875rem .55rem}
-.matrix-window thead th {inset-block-start:0; width:11rem}
+.matrix-window thead th {inset-block-start:0; width:11rem; color:#263e53; text-transform:none; font-size:.84rem; letter-spacing:normal}
 .matrix-window th:first-child {inset-inline-start:0; text-align:start; padding-inline:.9rem; border-inline-end:1px solid #dce5eb}
-.matrix-window tbody th {background:#fff; width:11rem}
+.matrix-window tbody th {color:#263e53; background:#fff; width:11rem}
 .matrix-window thead th:first-child {z-index:2}
 .matrix-window tr:hover td,.matrix-window tr:hover th[scope=row] {background:#f7fafc}
 .matrix-window small {display:block; font-weight:400; font-size:.75rem; color:#47586b; margin-top:.25rem}

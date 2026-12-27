@@ -3185,7 +3185,7 @@ msgstr "حسب الجهاز"
 msgid "Registre complet (PDF)"
 msgstr "السجل الكامل (PDF)"
 
-msgid "Nom, code ou numéro de série"
+msgid "Nom, code ou série"
 msgstr "الاسم أو الرمز أو الرقم التسلسلي"
 
 msgid "Toutes les salles"

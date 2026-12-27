@@ -10,7 +10,7 @@ from erp.models import EquipmentAuthorization, PlanningResource
 _OFFICE = (
     r'^\s*('
     r'(desk|office desk|bureaux?( de travail| administratif| en bois)?|مكتب|مكاتب)(\s*[-–—#]?\s*[0-9]+)?'
-    r'|(wall cabinet|tall cabinet|cabinet|filing cabinet|laboratory mobile base cabinets?|storage cabinet|'
+    r'|(wall cabinet|tall cabinet|cabinet|filing cabinet|laboratory mobile base cabinets?|laboratory chemical storage cabinet|storage cabinet|'
     r'armoires?( de rangement| de bureau| murale| de stockage| métallique| en bois| vitrée)?|خزانة( تخزين| مكتبية)?|خزائن)'
     r'(\s*[-–—#]\s*.+|\s+[0-9]+|\s+with glass doors)?'
     r'|((mfp |multifunction )?printer|imprimantes?|طابعة|طابعات)(\s+[^3\s-].*|\s*[-–—].*)?'
