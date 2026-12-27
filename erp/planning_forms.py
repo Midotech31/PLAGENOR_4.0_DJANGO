@@ -21,7 +21,7 @@ class ScheduleForm(OperationForm):
     ends_at = forms.DateTimeField(label=_('Fin prévue'), widget=time_input())
     resources = forms.ModelMultipleChoiceField(label=_('Équipements et salles à réserver'),
         queryset=PlanningResource.objects.filter(active=True), required=False,
-        help_text=_('Chaque ressource est réservée exclusivement pendant le créneau.'))
+        help_text=_('Chaque ressource est réservée exclusivement pendant le créneau. Pour une activité analytique, le responsable doit être habilité sur chaque équipement réservé.'))
     request = forms.ModelChoiceField(label=_('Demande liée'), queryset=WorkItem.objects.none(), required=False)
     run = forms.ModelChoiceField(label=_('Série analytique liée'), queryset=AnalysisRun.objects.none(), required=False)
     reason = forms.CharField(label=_('Justification de la modification'), max_length=500, required=False, widget=forms.Textarea)

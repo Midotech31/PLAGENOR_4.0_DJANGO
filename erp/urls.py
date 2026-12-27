@@ -1,6 +1,7 @@
 from django.urls import path
 from . import cdc_exchange_views
 from . import cdc_completion_views
+from . import authorization_views
 from . import identification, report_views, preparation_views, safety_views, alert_views, import_views, procurement_views, views, work_views, stock_views, inventory_views, cdc_views, biobank_views, planning_views, consumption_views
 
 app_name = 'erp'
@@ -59,6 +60,10 @@ urlpatterns = [
     path('orders/lines/<uuid:pk>/receive/',procurement_views.order_receive,name='order-receive'),
     path('orders/<uuid:pk>/delivery-date/',procurement_views.order_date,name='order-date'),
 
+    path('planning/habilitations/', authorization_views.equipment_authorizations,
+         name='equipment-authorizations'),
+    path('planning/habilitations/<uuid:resource_id>/<int:operator_id>/',
+         authorization_views.equipment_decision, name='equipment-decision'),
     path('planning/', planning_views.planning_home, name='planning'),
     path('planning/new/', planning_views.activity_create, name='activity-create'),
     path('planning/activities/<uuid:pk>/', planning_views.activity_detail, name='activity-detail'),

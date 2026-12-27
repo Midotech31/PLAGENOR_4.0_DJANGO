@@ -107,6 +107,21 @@ class PostgreSQLOperationalTests(OperationFixtures, TransactionTestCase):
             return [future.result(timeout=45) for future in futures]
 
     @skipUnlessDBFeature('has_select_for_update')
+    def test_simultaneous_equipment_authorizations_create_one_decision(self):
+        from erp.models import AuditEvent, EquipmentAuthorization, PlanningResource
+        from erp.services.authorizations import decide_authorization
+        equipment = PlanningResource.objects.create(code='QA-EQ', name='Device', kind='EQUIPMENT')
+
+        def grant():
+            return decide_authorization(self.ops, operator_id=self.operator.pk, resource_id=equipment.pk,
+                                        grant=True, expected=0, reason='QA')
+
+        results = self.race([grant, grant])
+        self.assertCountEqual([result[0] for result in results], ['saved', 'rejected'])
+        self.assertEqual(EquipmentAuthorization.objects.count(), 1)
+        self.assertEqual(AuditEvent.objects.filter(action='equipment_granted').count(), 1)
+
+    @skipUnlessDBFeature('has_select_for_update')
     def test_concurrent_cdc_workbook_confirmation_creates_one_revision(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from erp.services.cdc_exchange import export_workbook, preview_workbook, apply_workbook

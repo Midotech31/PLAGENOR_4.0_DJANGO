@@ -50,3 +50,18 @@
 .erp-table small.erp-muted {
     color: #475569;
 }
+
+.authorization-list {display:grid; gap:.65rem; margin-bottom:1.25rem}
+.authorization-row {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(8rem,auto); align-items:center; gap:1rem; padding:1rem 1.25rem; background:#fff; border:1px solid #dce2e9; border-radius:12px; overflow-wrap:anywhere}
+.authorization-row h3 {margin:0; font-size:1rem; line-height:1.45}
+.authorization-row .btn {min-height:44px}
+.authorization-current {background:#e1f6ed; color:#14533d; border-color:#b0dfce}
+.authorization-intro {margin:0 0 1.25rem}
+#equipment-filter .btn {min-height:44px}
+#equipment-filter label, #equipment-filter .form-control {min-width:0; max-width:100%}
+#equipment-filter label:first-child {flex:2 1 18rem}
+#equipment-filter label:nth-child(2) {flex:1 1 12rem}
+@media(max-width:640px) {
+  .authorization-row {grid-template-columns:minmax(0,1fr); gap:.6rem; padding:1rem}
+  #equipment-filter label, #equipment-filter .btn {flex-basis:100%}
+}

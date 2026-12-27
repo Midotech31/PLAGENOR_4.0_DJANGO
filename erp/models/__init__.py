@@ -20,7 +20,7 @@ from .consumption import (AnalysisRun, ConsumptionProfile, ConsumptionRule, RunA
 
 from .planning import (
     ActivityDependency, ActivitySchedule, AvailabilityBlock,
-    EquipmentInventorySource, PlanningResource,
+    EquipmentAuthorization, EquipmentInventorySource, PlanningResource,
 )
 
 from .procurement import (ForecastObservation, ProcurementCdcItemLink, ProcurementLine, ProcurementPlan, ProcurementRequirementLink, ProcurementRevision, PurchaseOrder, PurchaseOrderLine, PurchaseReceiptLink)
