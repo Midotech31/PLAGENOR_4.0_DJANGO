@@ -6,6 +6,7 @@
 {% block title %}{% trans "Administration" %} — {% trans "PLAGENOR 4.0" %}{% endblock %}
 
 {% block content %}
+<a class="btn btn-primary" href="{% url 'erp:equipment-matrix' %}">{% trans 'Matrice des habilitations' %}</a>
 <a class="btn btn-outline" href="{% url 'erp:equipment-authorizations' %}">{% trans 'Habilitations par équipement' %}</a>
 {% if expiring_authorization_count %}
 <a class="btn btn-outline" href="{% url 'erp:alerts' %}?kind=AUTHORIZATION_EXPIRY">

@@ -37,7 +37,8 @@ for (const lang of ['fr', 'ar', 'en']) {
     await page.locator('#id_kind').selectOption('EQUIPMENT');
     await send(page, '.erp-form');
     const matrix = '/erp/planning/habilitations/matrice/';
-    await page.goto(matrix);
+    await page.goto('/dashboard/ops/');
+    await page.locator('a.btn[href="' + matrix + '"]').click();
     await expect(page.locator('html')).toHaveAttribute('lang',lang);
     await inspect(page,info,'matrix');
     await page.locator('#id_device').fill(code);

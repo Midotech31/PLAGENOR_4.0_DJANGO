@@ -51,6 +51,7 @@ class AuthorizationAlertTests(OperationFixtures, TestCase):
         for manager in (self.ops, self.admin):
             self.client.force_login(manager)
             result = self.client.get(reverse('dashboard:admin_ops'))
+            self.assertContains(result, reverse('erp:equipment-matrix'))
             self.assertEqual(result.context['expiring_authorization_count'], 5)
             self.assertContains(result, self.filtered)
             response = self.client.get(self.filtered)
