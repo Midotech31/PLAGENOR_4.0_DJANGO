@@ -9,6 +9,9 @@
     <p><strong><bdi>{{ person.get_full_name|default:person.username }}</bdi></strong> {% if person.member_profile %}<bdi>(#{{ person.member_profile.pk }})</bdi>{% endif %}</p>
     <p><bdi>{{ equipment.code }}</bdi> · {{ equipment }} {% if equipment.serial_number %}· <bdi>{{ equipment.serial_number }}</bdi>{% endif %}</p>
   </div>
+  {% if record %}
+    <a class="btn btn-secondary" href="{% url 'erp:equipment-evidence' record.pk %}">{% trans 'Justificatifs' %}</a>
+  {% endif %}
 </header>
 {% if can_decide %}
 <form id="decision" method="post" class="erp-form">
@@ -17,6 +20,7 @@
   {% if form.errors %}<div role="alert" class="erp-errors">{% trans 'Corrigez les informations signalées.' %}{{ form.non_field_errors }}{% for field in form.hidden_fields %}{{ field.errors }}{% endfor %}</div>{% endif %}
   <p class="erp-prose authorization-intro">{% if revoke %}{% trans 'Le retrait prend effet immédiatement. Les créneaux existants restent inscrits au planning.' %}{% else %}{% trans 'La décision prend effet aujourd’hui pour cet équipement uniquement.' %}{% endif %}</p>
   <div class="erp-form-grid">{% for field in form.visible_fields %}{% include 'erp/field.html' %}{% endfor %}</div>
+  {% if not record %}<p class="erp-prose erp-muted">{% trans 'Après enregistrement, vous pourrez joindre les justificatifs à cette décision.' %}</p>{% endif %}
   <div class="erp-form-actions">
     <button type="submit" class="btn {% if revoke %}btn-danger{% else %}btn-primary{% endif %}">{% if revoke %}{% trans 'Confirmer le retrait' %}{% else %}{% trans 'Confirmer l’habilitation' %}{% endif %}</button>
     <a href="{{ back }}" class="btn btn-secondary">{% trans 'Annuler' %}</a>
@@ -29,7 +33,7 @@
   {% for event in history %}
     <article class="planning-work">
       <strong>{% if event.action == 'equipment_granted' %}{% trans 'Habilitation accordée' %}{% else %}{% trans 'Habilitation retirée' %}{% endif %}</strong>
-      <span class="erp-muted"><bdi>{{ event.created_at|date:'d/m/Y H:i' }}</bdi> · <bdi>{{ event.actor.get_full_name|default:event.actor.username }}</bdi></span>
+      <span class="erp-muted">{% trans 'Version de la décision' %} <bdi>{{ event.after.version }}</bdi> · <bdi>{{ event.created_at|date:'d/m/Y H:i' }}</bdi> · <bdi>{{ event.actor.get_full_name|default:event.actor.username }}</bdi></span>
       {% if event.action == 'equipment_granted' and event.after.valid_until %}<span class="erp-muted">{% trans 'Échéance' %} · <bdi>{{ event.after.valid_until }}</bdi></span>{% endif %}
       <p>{{ event.reason }}</p>
     </article>

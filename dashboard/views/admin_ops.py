@@ -23,6 +23,7 @@ from core.financial import compute_invoice_totals, parse_money
 from core.commercial import document_identity
 from core.uploads import validate_upload
 from django.core.exceptions import ValidationError
+from erp.services.alerts import expiring_authorizations
 from notifications.models import Notification
 
 
@@ -169,6 +170,7 @@ def index(request):
         rating_percentages[star] = round((count / total_ratings * 100), 1) if total_ratings > 0 else 0
     
     context = {
+        'expiring_authorization_count': expiring_authorizations().count(),
         'total_requests': total_requests,
         'pending_count': pending_count,
         'ibtikar_count': ibtikar_count,

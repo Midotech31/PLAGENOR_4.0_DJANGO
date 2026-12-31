@@ -1,0 +1,92 @@
+{% extends 'erp/base.html' %}
+{% load i18n static %}
+{% block title %}{% trans 'Matrice des habilitations' %} · PLAGENOR{% endblock %}
+{% block extra_css %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/equipment-matrix.css' %}">{% endblock %}
+{% block erp_content %}
+<div class="auth-matrix">
+  <header class="erp-heading">
+    <div>
+      <h1>{% trans 'Matrice des habilitations' %}</h1>
+      <p>{% trans 'Opérateurs et équipements' %} · <bdi>{{ today|date:'d/m/Y' }}</bdi></p>
+    </div>
+    <div class="matrix-actions">
+      <a class="btn btn-secondary" href="{% url 'erp:equipment-authorizations' %}">{% trans 'Par équipement' %}</a>
+      <a class="btn btn-primary" href="{% url 'erp:authorization-register' %}" download>{% trans 'Registre complet (PDF)' %}</a>
+    </div>
+  </header>
+  <form method="get" class="erp-filters" id="matrix-filter">
+    {% for field in form %}
+      <label for="{{ field.id_for_label }}">{{ field.label }}{{ field }}{{ field.errors }}</label>
+    {% endfor %}
+    <button class="btn btn-primary" type="submit">{% trans 'Filtrer' %}</button>
+    <a class="btn btn-secondary" href="{% url 'erp:equipment-matrix' %}">{% trans 'Réinitialiser' %}</a>
+  </form>
+  {% if not form.errors %}
+  <nav class="matrix-metrics" aria-label="{% trans 'Décisions par statut' %}">
+    <a class="ac-active" href="{% querystring state='active' col=None page=None %}" {% if state == 'active' %}aria-current="true"{% endif %}>
+      <span>{% trans 'En vigueur' %}</span><strong>{{ totals.active }}</strong></a>
+    <a class="ac-soon" href="{% querystring state='soon' col=None page=None %}" {% if state == 'soon' %}aria-current="true"{% endif %}>
+      <span>{% blocktrans %}Dont échéance sous {{ days }} jours{% endblocktrans %}</span><strong>{{ totals.soon }}</strong></a>
+    <a class="ac-expired" href="{% querystring state='expired' col=None page=None %}" {% if state == 'expired' %}aria-current="true"{% endif %}>
+      <span>{% trans 'Expirées' %}</span><strong>{{ totals.expired }}</strong></a>
+    <a class="ac-revoked" href="{% querystring state='revoked' col=None page=None %}" {% if state == 'revoked' %}aria-current="true"{% endif %}>
+      <span>{% trans 'Retirées' %}</span><strong>{{ totals.revoked }}</strong></a>
+  </nav>
+  <div class="matrix-meta">
+    <span><strong>{{ page.paginator.count }}</strong> {% if page.paginator.count == 1 %}{% trans 'Opérateur' %}{% else %}{% trans 'Opérateurs' %}{% endif %} · <strong>{{ columns.paginator.count }}</strong> {% if columns.paginator.count == 1 %}{% trans 'Équipement' %}{% else %}{% trans 'Équipements' %}{% endif %}</span>
+    <a href="{% url 'erp:alerts' %}?kind=AUTHORIZATION_EXPIRY">{% trans 'Alertes d’échéance' %}</a>
+  </div>
+  {% if columns and rows %}
+  <div class="matrix-meta">
+    <span id="matrix-help">{% trans 'Ouvrez une case pour consulter le dossier ou préparer une décision.' %}</span>
+    {% if columns.has_other_pages %}
+    <nav class="matrix-pager" aria-label="{% trans 'Parcourir les équipements' %}">
+      {% if columns.has_previous %}<a href="{% querystring col=columns.previous_page_number %}">{% trans 'Précédent' %}</a>{% endif %}
+      <bdi>{{ columns.start_index }}–{{ columns.end_index }} / {{ columns.paginator.count }}</bdi>
+      {% if columns.has_next %}<a href="{% querystring col=columns.next_page_number %}">{% trans 'Suivant' %}</a>{% endif %}
+    </nav>
+    {% endif %}
+  </div>
+  <div class="matrix-window" role="region" tabindex="0" aria-label="{% trans 'Matrice des habilitations' %}" aria-describedby="matrix-help">
+    <table>
+      <thead><tr>
+        <th scope="col">{% trans 'Opérateur' %}</th>
+        {% for d in columns %}
+          <th scope="col">
+            <a href="{% url 'erp:equipment-authorizations' %}?equipment={{ d.pk }}"><bdi>{{ d }}</bdi></a>
+            <small><bdi>{{ d.code }}</bdi></small>
+            {% if d.location %}<small>{{ d.location }}</small>{% endif %}
+            {% if not d.active %}<small>{% trans 'Équipement inactif' %}</small>{% endif %}
+          </th>
+        {% endfor %}
+      </tr></thead>
+      <tbody>
+      {% for person, cells in rows %}
+        <tr>
+          <th scope="row"><bdi>{{ person.get_full_name|default:person.username }}</bdi>
+            {% if person.member_profile %}<small><bdi>#{{ person.member_profile.pk }}</bdi></small>{% endif %}
+            {% if not person.is_active or person.role != 'MEMBER' %}<small>{% trans 'Compte opérateur inactif' %}</small>{% endif %}
+          </th>
+          {% for cell in cells %}
+          <td>
+            {% if cell.dimmed %}<span aria-label="{% trans 'Hors filtre' %}" role="img">—</span>
+            {% elif cell.openable %}
+            <a class="matrix-cell ac-{{ cell.state }}" href="{% url 'erp:equipment-decision' cell.device.pk person.pk %}{% querystring matrix=1 %}">
+              <span>{{ cell.label }}</span>
+              {% if cell.record.active and cell.record.valid_until %}<bdi>{{ cell.record.valid_until|date:'d/m/Y' }}</bdi>{% endif %}
+              <span class="matrix-reader"> · {{ person.get_full_name|default:person.username }} · {{ cell.device.code }}</span>
+            </a>
+            {% else %}<span class="matrix-cell ac-blocked">{{ cell.label }}</span>{% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.has_other_pages %}{% include 'erp/pagination.html' %}{% endif %}
+  {% else %}<p class="erp-panel">{% trans 'Aucune correspondance. Modifiez les filtres pour élargir la recherche.' %}</p>{% endif %}
+  <p class="erp-muted">{% trans 'Les échéances sont inclusives. Le registre PDF reprend toutes les décisions, indépendamment des filtres.' %}</p>
+  {% endif %}
+</div>
+{% endblock %}

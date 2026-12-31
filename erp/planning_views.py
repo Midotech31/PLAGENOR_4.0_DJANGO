@@ -7,7 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -16,8 +16,9 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_GET, require_http_methods
 
 from . import planning_forms as forms
-from .models import ActivitySchedule, AnalysisRun, AvailabilityBlock, PlanningResource, WorkItem
+from .models import ActivitySchedule, AnalysisRun, AvailabilityBlock, EquipmentAuthorization, PlanningResource, WorkItem
 from .permissions import TEAM_ROLES, has_access, is_manager
+from .services.equipment_scope import SCIENTIFIC
 from .services.links import new_operation_scope, request_scope
 from .services.planning import (cancel_unavailability, confirm_resources, create_activity_series, readiness,
     save_resource, save_schedule, save_unavailability, schedule_scope, set_dependencies)
@@ -203,7 +204,12 @@ def dependencies_edit(request,pk):
 @require_GET
 def resource_list(request):
     _access(request.user,manager=True)
-    return render(request,'erp/planning_resources.html',{'resources':PlanningResource.objects.select_related('location').order_by('code'),
+    # Historical decisions remain reachable after a resource leaves the scientific scope.
+    old = EquipmentAuthorization.objects.filter(resource_id__in=PlanningResource.objects.filter(
+        kind=PlanningResource.Kind.EQUIPMENT).exclude(SCIENTIFIC).values('pk')).select_related('operator')
+    resources = PlanningResource.objects.select_related('location').annotate(scientific=SCIENTIFIC).prefetch_related(
+        Prefetch('operator_authorizations', queryset=old, to_attr='past_decisions')).order_by('code')
+    return render(request,'erp/planning_resources.html',{'resources':resources,
         'blocks':AvailabilityBlock.objects.select_related('member','resource').filter(active=True,ends_at__gt=timezone.now()).order_by('starts_at')[:100]})
 
 

@@ -11,6 +11,7 @@ from django.utils.translation import gettext as _
 
 from erp.models import EquipmentAuthorization, PlanningResource
 from erp.permissions import require_manager
+from .equipment_scope import SCIENTIFIC
 from .common import Conflict, audit, lock_tree, snapshot
 
 
@@ -23,14 +24,14 @@ def decide_authorization(actor, *, resource_id, operator_id, expected, grant, re
 
     # Serialize with scheduling, resource edits and other decisions, including the first grant.
     lock_tree('planning')
-    equipment = PlanningResource.objects.get(pk=resource_id)
+    equipment = PlanningResource.objects.annotate(scientific=SCIENTIFIC).get(pk=resource_id)
     operator = get_user_model().objects.select_for_update(no_key=True).get(pk=operator_id)
     current = EquipmentAuthorization.objects.filter(resource=equipment, operator=operator).first()
     if expected != (current.version if current else 0):
         raise Conflict(_('Cet enregistrement a changé. Rechargez-le avant de réessayer.'))
     before = snapshot(current) if current else {}
     if grant:
-        if not (equipment.active and equipment.kind == PlanningResource.Kind.EQUIPMENT
+        if not (equipment.active and equipment.scientific
                 and operator.is_active and operator.role == 'MEMBER'):
             raise ValidationError(_('Sélectionnez un équipement actif et un opérateur actif.'))
         if current and current.active and not current.expired:

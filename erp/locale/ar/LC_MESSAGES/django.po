@@ -3103,3 +3103,148 @@ msgstr "يُحجز كل مورد حصريًا خلال الفترة المحدّ
 
 msgid "Retirer"
 msgstr "سحب"
+
+msgid "Habilitations à échéance"
+msgstr "التراخيص التي يقترب انتهاء صلاحيتها"
+
+#, python-format
+msgid "Habilitation valable jusqu’au %(date)s inclus (J−%(days)s)."
+msgstr "الترخيص ساري المفعول حتى نهاية يوم %(date)s (الأيام المتبقية %(days)s)."
+
+#, python-format
+msgid "Dernier jour de validité de l’habilitation (%(date)s)."
+msgstr "اليوم الأخير لسريان الترخيص (%(date)s)."
+
+#, python-format
+msgid "Habilitations arrivant à échéance sous %(warning_days)s jours. Priorité haute dès %(urgent_days)s jours avant la date limite. Cette date est incluse."
+msgstr "التراخيص التي تنتهي خلال %(warning_days)s يوما. تصبح الأولوية عالية قبل %(urgent_days)s أيام من تاريخ الانتهاء. يسري الترخيص حتى نهاية ذلك اليوم."
+
+msgid "Intitulé ou référence du justificatif"
+msgstr "عنوان المستند أو مرجعه"
+
+msgid "Justificatif ou attestation"
+msgstr "مستند إثبات أو شهادة"
+
+msgid "PDF non protégé, 5 Mo maximum par fichier."
+msgstr "ملف PDF غير مشفّر، بحد أقصى 5 ميغابايت لكل ملف."
+
+msgid "Fichier incomplet. Sélectionnez à nouveau le document."
+msgstr "الملف غير مكتمل. اختر المستند من جديد."
+
+msgid "Ce fichier est déjà joint à cette décision."
+msgstr "هذا الملف مرفق بهذا القرار مسبقًا."
+
+msgid "Justificatif joint à la décision."
+msgstr "تم إرفاق المستند بالقرار."
+
+msgid "Justificatifs"
+msgstr "المستندات الثبوتية"
+
+msgid "Justificatifs d’habilitation"
+msgstr "مستندات التأهيل"
+
+msgid "Retour aux habilitations"
+msgstr "الرجوع إلى التأهيلات"
+
+msgid "Version de la décision"
+msgstr "إصدار القرار"
+
+msgid "Joindre un justificatif"
+msgstr "إرفاق مستند إثبات"
+
+msgid "Chaque pièce est conservée avec la version indiquée de la décision. Le dépôt ne change pas les droits de l’opérateur."
+msgstr "يُحفَظ كل مستند مع إصدار القرار المبيّن. لا يغيّر إيداع المستند صلاحيات المشغّل."
+
+msgid "Pièces conservées"
+msgstr "المستندات المحفوظة"
+
+msgid "Version antérieure"
+msgstr "إصدار سابق"
+
+msgid "Empreinte SHA-256"
+msgstr "بصمة SHA-256"
+
+msgid "Aucun justificatif déposé."
+msgstr "لم يتم إيداع أي مستند إثبات."
+
+msgid "Joindre le PDF"
+msgstr "إرفاق ملف PDF"
+
+msgid "Après enregistrement, vous pourrez joindre les justificatifs à cette décision."
+msgstr "بعد الحفظ، يمكنك إرفاق المستندات المثبتة بهذا القرار."
+
+msgid "Matrice des habilitations"
+msgstr "مصفوفة التراخيص"
+
+msgid "Opérateurs et équipements"
+msgstr "المشغلون والأجهزة"
+
+msgid "Par équipement"
+msgstr "حسب الجهاز"
+
+msgid "Registre complet (PDF)"
+msgstr "السجل الكامل (PDF)"
+
+msgid "Nom, code ou série"
+msgstr "الاسم أو الرمز أو الرقم التسلسلي"
+
+msgid "Toutes les salles"
+msgstr "كل القاعات"
+
+msgid "En vigueur"
+msgstr "ساري المفعول"
+
+msgid "Échéance proche"
+msgstr "قرب انتهاء الصلاحية"
+
+#, python-format
+msgid "Dont échéance sous %(days)s jours"
+msgstr "منها ما ينتهي خلال %(days)s يومًا"
+
+msgid "Expirées"
+msgstr "منتهية الصلاحية"
+
+msgid "Retirées"
+msgstr "مسحوبة"
+
+msgid "Décisions par statut"
+msgstr "القرارات حسب الحالة"
+
+msgid "À venir"
+msgstr "مرتقب"
+
+msgid "Indisponible"
+msgstr "غير متاح"
+
+msgid "Opérateurs"
+msgstr "المشغلون"
+
+msgid "Équipements"
+msgstr "الأجهزة"
+
+msgid "Alertes d’échéance"
+msgstr "تنبيهات انتهاء الصلاحية"
+
+msgid "Ouvrez une case pour consulter le dossier ou préparer une décision."
+msgstr "افتح خلية للاطلاع على الملف أو إعداد قرار."
+
+msgid "Parcourir les équipements"
+msgstr "تصفح الأجهزة"
+
+msgid "Équipement inactif"
+msgstr "جهاز غير نشط"
+
+msgid "Hors filtre"
+msgstr "خارج نطاق التصفية"
+
+msgid "Aucune correspondance. Modifiez les filtres pour élargir la recherche."
+msgstr "لا توجد نتائج. عدّل عوامل التصفية لتوسيع نطاق البحث."
+
+msgid "Les échéances sont inclusives. Le registre PDF reprend toutes les décisions, indépendamment des filtres."
+msgstr "يسري الترخيص حتى نهاية يوم الانتهاء. يتضمن سجل PDF جميع القرارات بغض النظر عن عوامل التصفية."
+
+msgid "La conversion PDF du registre a échoué. Réessayez ultérieurement."
+msgstr "تعذّر تحويل السجل إلى ملف PDF. يُرجى إعادة المحاولة لاحقًا."
+
+msgid "Réinitialiser"
+msgstr "إعادة تعيين"
